@@ -8,61 +8,151 @@ Products - Zachify
 <section class="products-banner">
     <span>PREMIUM COLLECTION</span>
     <h1>Discover Your Next Device</h1>
-    <p>Explore laptops, smartphones, smartwatches and accessories selected for performance and style.</p>
+    <p>Explore laptops, smartphones, audio and accessories curated for high performance and sleek style.</p>
 </section>
 
 <section class="products">
     <div class="section-title">
         <span>OUR COLLECTION</span>
         <h2>All Products</h2>
-        <p>Browse our premium collection of electronics.</p>
+        <p>Search, filter, and discover the best tech tailored for you.</p>
     </div>
 
-    <div class="products-shell">
-        <div class="filter-bar">
-            <form id="filterForm" class="filter-form">
-                <div class="filter-field">
+    <!-- Advanced Product Search & Filter Bar -->
+    <div class="filter-card">
+        <form id="filterForm" class="filter-form" method="GET" action="{{ url_for('products') }}">
+            
+            <!-- Row 1: Search & Core Selectors -->
+            <div class="filter-top-row">
+                <!-- Search Box -->
+                <div class="filter-field filter-field-search">
+                    <label for="filterSearch">Search Products</label>
+                    <div class="filter-input-wrap">
+                        <span class="input-icon">🔍</span>
+                        <input type="text" 
+                               id="filterSearch" 
+                               name="search" 
+                               placeholder="Search name, category, specs..." 
+                               value="{{ filter_state.search }}"
+                               autocomplete="off">
+                        {% if filter_state.search %}
+                        <button type="button" class="filter-clear-icon" id="clearSearchInputBtn" title="Clear search text">×</button>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Category -->
+                <div class="filter-field filter-field-category">
                     <label for="categoryFilter">Category</label>
                     <select id="categoryFilter" name="category">
-                        <option value="">All categories</option>
-                        {% for category in categories %}
-                        <option value="{{ category }}" {% if category in selected_categories %}selected{% endif %}>{{ category|title }}</option>
+                        <option value="">All Categories</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat }}" {% if filter_state.category|lower == cat|lower %}selected{% endif %}>
+                            {{ cat|title }}
+                        </option>
                         {% endfor %}
                     </select>
                 </div>
 
-                <div class="filter-field">
-                    <label for="sortFilter">Price</label>
-                    <select id="sortFilter" name="sort">
-                        <option value="featured" {% if sort_by == 'featured' %}selected{% endif %}>Featured</option>
-                        <option value="price_asc" {% if sort_by == 'price_asc' %}selected{% endif %}>Low to High</option>
-                        <option value="price_desc" {% if sort_by == 'price_desc' %}selected{% endif %}>High to Low</option>
-                    </select>
-                </div>
-
-                <div class="filter-field">
+                <!-- Availability -->
+                <div class="filter-field filter-field-availability">
                     <label for="availabilityFilter">Availability</label>
                     <select id="availabilityFilter" name="availability">
-                        <option value="all" {% if not selected_availability or 'all' in selected_availability %}selected{% endif %}>All</option>
-                        <option value="in_stock" {% if 'in_stock' in selected_availability %}selected{% endif %}>In Stock</option>
+                        <option value="all" {% if filter_state.availability == 'all' or not filter_state.availability %}selected{% endif %}>All Items</option>
+                        <option value="in_stock" {% if filter_state.availability == 'in_stock' %}selected{% endif %}>In Stock</option>
+                        <option value="out_of_stock" {% if filter_state.availability == 'out_of_stock' %}selected{% endif %}>Out of Stock</option>
                     </select>
                 </div>
 
-                <button type="button" class="clear-filters-btn" id="clearFiltersBtn">Clear</button>
-            </form>
-        </div>
-
-        <div class="product-results">
-            <div class="results-toolbar">
-                <div>
-                    <p class="results-label">Curated selection</p>
-                    <h3 id="resultsCount">{{ products|length }} matching products</h3>
+                <!-- Sort -->
+                <div class="filter-field filter-field-sort">
+                    <label for="sortFilter">Sort By</label>
+                    <select id="sortFilter" name="sort">
+                        <option value="default" {% if filter_state.sort == 'default' or not filter_state.sort %}selected{% endif %}>Featured</option>
+                        <option value="price_asc" {% if filter_state.sort in ('price_asc', 'price_low_to_high') %}selected{% endif %}>Price: Low to High</option>
+                        <option value="price_desc" {% if filter_state.sort in ('price_desc', 'price_high_to_low') %}selected{% endif %}>Price: High to Low</option>
+                        <option value="newest" {% if filter_state.sort == 'newest' %}selected{% endif %}>Newest</option>
+                        <option value="rating" {% if filter_state.sort in ('rating', 'rating_desc', 'highest_rated') %}selected{% endif %}>Highest Rated</option>
+                    </select>
                 </div>
             </div>
 
-            <div id="productsGrid" class="product-container">
-                {% include 'partials/product_cards.html' %}
+            <!-- Row 2: Price Range & Action Buttons -->
+            <div class="filter-bottom-row">
+                <!-- Price Range Box -->
+                <div class="price-filter-container">
+                    <label class="price-section-label">Price Range (₹)</label>
+                    <div class="price-inputs-wrapper">
+                        <div class="price-input-box">
+                            <span class="currency-symbol">₹</span>
+                            <input type="number" 
+                                   id="minPrice" 
+                                   name="min_price" 
+                                   placeholder="Min" 
+                                   min="0" 
+                                   step="any"
+                                   inputmode="numeric"
+                                   value="{{ filter_state.min_price }}">
+                        </div>
+                        <span class="price-range-sep">to</span>
+                        <div class="price-input-box">
+                            <span class="currency-symbol">₹</span>
+                            <input type="number" 
+                                   id="maxPrice" 
+                                   name="max_price" 
+                                   placeholder="Max" 
+                                   min="0" 
+                                   step="any"
+                                   inputmode="numeric"
+                                   value="{{ filter_state.max_price }}">
+                        </div>
+                    </div>
+
+                    <!-- Quick Price Presets -->
+                    <div class="price-quick-chips">
+                        <button type="button" class="price-chip" data-min="" data-max="5000">&lt; ₹5,000</button>
+                        <button type="button" class="price-chip" data-min="5000" data-max="20000">₹5k – ₹20k</button>
+                        <button type="button" class="price-chip" data-min="20000" data-max="50000">₹20k – ₹50k</button>
+                        <button type="button" class="price-chip" data-min="50000" data-max="">&gt; ₹50,000</button>
+                    </div>
+                </div>
+
+                <!-- Actions Group -->
+                <div class="filter-actions-group">
+                    <button type="submit" class="apply-filters-btn" id="applyFiltersBtn">
+                        <span class="btn-icon">✨</span> Apply Filters
+                    </button>
+                    <a href="{{ url_for('products') }}" class="clear-filters-btn" id="clearFiltersBtn">
+                        <span class="btn-icon">✕</span> Clear Filters
+                    </a>
+                </div>
             </div>
+
+            <!-- Dynamic Validation Notice -->
+            <div class="filter-validation-msg" id="validationAlert" style="{% if not validation_error %}display: none;{% endif %}">
+                <span class="warning-icon">⚠️</span>
+                <span id="validationText">{{ validation_error or '' }}</span>
+            </div>
+        </form>
+    </div>
+
+    <!-- Product Discovery Results -->
+    <div class="product-results">
+        <div class="results-toolbar">
+            <div class="results-meta">
+                <span class="results-badge">CURATED SELECTION</span>
+                <h3 id="resultsCount">
+                    {% if products|length == 1 %}
+                        1 product found
+                    {% else %}
+                        {{ products|length }} products found
+                    {% endif %}
+                </h3>
+            </div>
+        </div>
+
+        <div id="productsGrid" class="product-container">
+            {% include 'partials/product_cards.html' %}
         </div>
     </div>
 </section>
@@ -71,19 +161,61 @@ Products - Zachify
     const filterForm = document.getElementById('filterForm');
     const productsGrid = document.getElementById('productsGrid');
     const resultsCount = document.getElementById('resultsCount');
-    const clearFiltersBtn = document.getElementById('clearFiltersBtn');
+    const clearSearchInputBtn = document.getElementById('clearSearchInputBtn');
+    const filterSearch = document.getElementById('filterSearch');
+    const minPriceInput = document.getElementById('minPrice');
+    const maxPriceInput = document.getElementById('maxPrice');
+    const validationAlert = document.getElementById('validationAlert');
+    const validationText = document.getElementById('validationText');
+    const priceChips = document.querySelectorAll('.price-chip');
 
-    function submitFilters() {
-        const params = new URLSearchParams(new FormData(filterForm));
-        const url = `{{ url_for('products') }}?${params.toString()}`;
-        fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-            .then(response => response.text())
-            .then(html => {
-                productsGrid.innerHTML = html;
-                const countText = html.includes('No products match') ? '0 matching products' : `${productsGrid.querySelectorAll('.card').length} matching products`;
-                resultsCount.textContent = countText;
-                attachWishlistHandlers();
-            });
+    function updateProductResults() {
+        const formData = new FormData(filterForm);
+        const params = new URLSearchParams();
+
+        for (const [key, value] of formData.entries()) {
+            const val = value.trim();
+            if (val !== "" && val !== "all" && val !== "default") {
+                params.set(key, val);
+            }
+        }
+
+        const newUrl = `{{ url_for('products') }}${params.toString() ? '?' + params.toString() : ''}`;
+        
+        // Update browser URL without full reload
+        window.history.replaceState({}, '', newUrl);
+
+        // Fetch AJAX filtered cards
+        fetch(newUrl, { 
+            headers: { 'X-Requested-With': 'XMLHttpRequest' } 
+        })
+        .then(response => response.text())
+        .then(html => {
+            productsGrid.innerHTML = html;
+            const cardElements = productsGrid.querySelectorAll('.card');
+            const total = cardElements.length;
+            if (resultsCount) {
+                resultsCount.textContent = total === 1 ? '1 product found' : `${total} products found`;
+            }
+
+            // Check client-side min > max validation alert
+            const minVal = parseFloat(minPriceInput.value);
+            const maxVal = parseFloat(maxPriceInput.value);
+            if (!isNaN(minVal) && !isNaN(maxVal) && minVal > maxVal) {
+                validationText.textContent = "Minimum price cannot be greater than maximum price.";
+                validationAlert.style.display = "flex";
+            } else if ((!isNaN(minVal) && minVal < 0) || (!isNaN(maxVal) && maxVal < 0)) {
+                validationText.textContent = "Price values cannot be negative.";
+                validationAlert.style.display = "flex";
+            } else {
+                validationAlert.style.display = "none";
+            }
+
+            attachWishlistHandlers();
+        })
+        .catch(err => {
+            console.error("Filter error:", err);
+        });
     }
 
     function attachWishlistHandlers() {
@@ -102,14 +234,53 @@ Products - Zachify
         });
     }
 
+    // Form submit event handler
     if (filterForm) {
-        filterForm.addEventListener('change', submitFilters);
+        filterForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            updateProductResults();
+        });
     }
 
-    if (clearFiltersBtn) {
-        clearFiltersBtn.addEventListener('click', () => {
-            filterForm.reset();
-            submitFilters();
+    // Auto-update on dropdown changes
+    ['categoryFilter', 'availabilityFilter', 'sortFilter'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('change', updateProductResults);
+        }
+    });
+
+    // Handle Quick Price Chips
+    priceChips.forEach(chip => {
+        chip.addEventListener('click', () => {
+            const min = chip.getAttribute('data-min');
+            const max = chip.getAttribute('data-max');
+            minPriceInput.value = min;
+            maxPriceInput.value = max;
+            
+            // Highlight active chip
+            priceChips.forEach(c => c.classList.remove('active-chip'));
+            chip.classList.add('active-chip');
+            
+            updateProductResults();
+        });
+    });
+
+    // Clear search button inside input
+    if (clearSearchInputBtn && filterSearch) {
+        clearSearchInputBtn.addEventListener('click', () => {
+            filterSearch.value = '';
+            clearSearchInputBtn.style.display = 'none';
+            updateProductResults();
+        });
+    }
+
+    // Show/hide search clear button on input
+    if (filterSearch) {
+        filterSearch.addEventListener('input', () => {
+            if (clearSearchInputBtn) {
+                clearSearchInputBtn.style.display = filterSearch.value ? 'block' : 'none';
+            }
         });
     }
 

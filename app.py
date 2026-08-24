@@ -417,32 +417,14 @@ def about():
     return render_template("about.html")
 @app.route("/search")
 def search():
-    query = request.args.get("q", "").strip()
-
+    query = request.args.get("q", "").strip() or request.args.get("search", "").strip()
     if not query:
         return redirect(url_for("products"))
 
-    search_term = f"%{query}%"
-
-    products = Product.query.filter(
-        or_(
-            Product.name.ilike(search_term),
-            Product.category.ilike(search_term),
-            Product.description.ilike(search_term)
-        )
-    ).all()
-
-    categories = sorted({product.category for product in products if product.category})
-
-    wishlist_ids = get_user_wishlist_ids(get_current_user())
-
-    return render_template(
-        "search_results.html",
-        products=products,
-        search_query=query,
-        categories=categories,
-        wishlist_ids=wishlist_ids
-    )
+    args = dict(request.args)
+    if "q" in args:
+        args["search"] = args.pop("q")
+    return redirect(url_for("products", **args))
 
 @app.route("/search/suggestions")
 def search_suggestions():
@@ -472,61 +454,127 @@ def search_suggestions():
 
     return jsonify(suggestions)
 
-def apply_product_filters(products):
-    categories = request.args.getlist("category")
-    if categories:
-        normalized_categories = [category.strip().lower() for category in categories if category.strip()]
-        if normalized_categories:
-            products = [product for product in products if product.category.lower() in normalized_categories]
 
-    price_min = request.args.get("price_min", type=float)
-    price_max = request.args.get("price_max", type=float)
-    if price_min is not None:
-        products = [product for product in products if product.price >= price_min]
-    if price_max is not None:
-        products = [product for product in products if product.price <= price_max]
+def build_product_query(args):
+    """
+    Builds a secure, database-side filtered and sorted SQLAlchemy query for products.
+    Returns: (query, filter_state, validation_error)
+    """
+    search_query = args.get("search", args.get("q", "")).strip()
+    category_filter = args.get("category", "").strip()
+    min_price_raw = args.get("min_price", args.get("price_min", "")).strip()
+    max_price_raw = args.get("max_price", args.get("price_max", "")).strip()
+    availability_filter = args.get("availability", "all").strip().lower()
+    sort_by = args.get("sort", "default").strip().lower()
 
-    availability = request.args.getlist("availability")
-    if availability:
-        if "in_stock" in availability and "out_of_stock" not in availability:
-            products = [product for product in products if product.is_in_stock]
-        elif "out_of_stock" in availability and "in_stock" not in availability:
-            products = [product for product in products if not product.is_in_stock]
+    query = Product.query
+    validation_error = None
+    min_price = None
+    max_price = None
 
-    rating_min = request.args.get("rating_min", type=float)
-    if rating_min is not None:
-        products = [product for product in products if product.effective_rating >= rating_min]
+    # 1. Search term filter (case-insensitive across name, category, description)
+    if search_query:
+        search_pattern = f"%{search_query}%"
+        query = query.filter(
+            or_(
+                Product.name.ilike(search_pattern),
+                Product.category.ilike(search_pattern),
+                Product.description.ilike(search_pattern)
+            )
+        )
 
-    sort_by = request.args.get("sort", "featured")
-    if sort_by == "price_asc":
-        products = sorted(products, key=lambda product: product.price)
-    elif sort_by == "price_desc":
-        products = sorted(products, key=lambda product: product.price, reverse=True)
+    # 2. Category filter
+    if category_filter and category_filter.lower() != "all":
+        query = query.filter(Product.category.ilike(category_filter))
+
+    # 3. Price validation & filter
+    if min_price_raw != "":
+        try:
+            val = float(min_price_raw)
+            if val < 0:
+                validation_error = "Minimum price cannot be negative."
+            else:
+                min_price = val
+        except (ValueError, TypeError):
+            validation_error = "Invalid minimum price value."
+
+    if max_price_raw != "":
+        try:
+            val = float(max_price_raw)
+            if val < 0:
+                validation_error = "Maximum price cannot be negative."
+            else:
+                max_price = val
+        except (ValueError, TypeError):
+            validation_error = "Invalid maximum price value."
+
+    if min_price is not None and max_price is not None:
+        if min_price > max_price:
+            validation_error = "Minimum price cannot be greater than maximum price."
+            query = query.filter(text("1=0"))
+        else:
+            query = query.filter(Product.price >= min_price, Product.price <= max_price)
+    elif min_price is not None and validation_error is None:
+        query = query.filter(Product.price >= min_price)
+    elif max_price is not None and validation_error is None:
+        query = query.filter(Product.price <= max_price)
+
+    # 4. Availability filter
+    if availability_filter == "in_stock":
+        query = query.filter(Product.stock > 0)
+    elif availability_filter == "out_of_stock":
+        query = query.filter(Product.stock <= 0)
+
+    # 5. Sorting
+    if sort_by in ("price_asc", "price_low_to_high", "price_low"):
+        query = query.order_by(Product.price.asc(), Product.id.desc())
+    elif sort_by in ("price_desc", "price_high_to_low", "price_high"):
+        query = query.order_by(Product.price.desc(), Product.id.desc())
     elif sort_by == "newest":
-        products = sorted(products, key=lambda product: product.id, reverse=True)
-    elif sort_by == "rating_desc":
-        products = sorted(products, key=lambda product: (product.effective_rating, product.price), reverse=True)
+        query = query.order_by(Product.id.desc())
+    elif sort_by in ("rating", "rating_desc", "highest_rated"):
+        query = query.outerjoin(Review, Product.id == Review.product_id)\
+                     .group_by(Product.id)\
+                     .order_by(func.coalesce(func.avg(Review.rating), 0.0).desc(), Product.id.desc())
     else:
-        products = sorted(products, key=lambda product: (-product.effective_rating, product.price))
+        # Default / Featured
+        query = query.order_by(Product.id.asc())
 
-    return products
+    filter_state = {
+        "search": search_query,
+        "category": category_filter,
+        "min_price": min_price_raw,
+        "max_price": max_price_raw,
+        "availability": availability_filter,
+        "sort": sort_by,
+    }
+
+    return query, filter_state, validation_error
 
 
 @app.route("/products")
 def products():
-    all_products = Product.query.all()
+    query, filter_state, validation_error = build_product_query(request.args)
+    filtered_products = query.all()
     wishlist_ids = get_user_wishlist_ids(get_current_user())
 
-    filtered_products = apply_product_filters(all_products)
+    # Dynamically fetch unique categories present in the database
+    categories_raw = (
+        db.session.query(Product.category)
+        .filter(Product.category.isnot(None), Product.category != "")
+        .distinct()
+        .order_by(Product.category.asc())
+        .all()
+    )
+    categories = [cat[0] for cat in categories_raw if cat[0]]
 
-    categories = sorted({product.category.lower() for product in all_products if product.category})
-    max_price = max((product.price for product in all_products), default=0)
-
+    # Response for AJAX filter updates
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return render_template(
             "partials/product_cards.html",
             products=filtered_products,
             wishlist_ids=wishlist_ids,
+            validation_error=validation_error,
         )
 
     return render_template(
@@ -534,13 +582,14 @@ def products():
         products=filtered_products,
         wishlist_ids=wishlist_ids,
         categories=categories,
-        max_price=max_price,
-        selected_categories=request.args.getlist("category"),
-        price_min=request.args.get("price_min", type=float),
-        price_max=request.args.get("price_max", type=float),
-        selected_availability=request.args.getlist("availability"),
-        rating_min=request.args.get("rating_min", type=float),
-        sort_by=request.args.get("sort", "featured"),
+        filter_state=filter_state,
+        validation_error=validation_error,
+        total_results=len(filtered_products),
+        selected_categories=[filter_state["category"]] if filter_state["category"] else [],
+        price_min=float(filter_state["min_price"]) if filter_state["min_price"].replace('.', '', 1).isdigit() else None,
+        price_max=float(filter_state["max_price"]) if filter_state["max_price"].replace('.', '', 1).isdigit() else None,
+        selected_availability=[filter_state["availability"]] if filter_state["availability"] else [],
+        sort_by=filter_state["sort"],
     )
 
 def has_user_purchased_product(user_id, product_id):

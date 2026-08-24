@@ -47,7 +47,10 @@
     </div>
 {% endfor %}
 {% else %}
-<div class="empty-message">
-    <p>No products match the selected filters. Try clearing a few options to broaden your search.</p>
+<div class="empty-product-state">
+    <div class="empty-search-icon">🔍</div>
+    <h3>No products found</h3>
+    <p>No products match your search or filter criteria. Try adjusting keywords, changing categories, or clearing price ranges.</p>
+    <a href="{{ url_for('products') }}" class="clear-filters-btn" style="margin-top: 16px; display: inline-flex;">Clear Filters</a>
 </div>
 {% endif %}

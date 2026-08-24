@@ -230,63 +230,6 @@ body {
     display: block;
 }
 
-.filter-bar {
-    margin-bottom: 22px;
-    padding: 18px 20px;
-    border-radius: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(15, 15, 23, 0.84);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.26);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-}
-
-.filter-form {
-    display: grid;
-    grid-template-columns: minmax(180px, 1.2fr) minmax(170px, 1fr) minmax(150px, 1fr) auto;
-    gap: 14px;
-    align-items: end;
-}
-
-.filter-field {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.filter-field label {
-    color: #C4B5FD;
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-}
-
-.filter-field select {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    background: rgba(9, 9, 11, 0.85);
-    color: #F8FAFC;
-    outline: none;
-}
-
-.clear-filters-btn {
-    border: 1px solid rgba(139, 92, 246, 0.3);
-    background: rgba(139, 92, 246, 0.12);
-    color: #EDE9FE;
-    padding: 10px 14px;
-    border-radius: 12px;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    font-weight: 600;
-}
-
-.clear-filters-btn:hover {
-    background: rgba(139, 92, 246, 0.2);
-    transform: translateY(-1px);
-}
 
 @media (max-width: 1100px) {
     .products-shell {
@@ -342,15 +285,8 @@ body {
     .product-grid-inner {
         grid-template-columns: 1fr;
     }
-
-    .filter-bar {
-        padding: 16px;
-    }
-
-    .filter-form {
-        grid-template-columns: 1fr;
-    }
 }
+
 
 .navbar {
 
@@ -5962,59 +5898,437 @@ box-shadow:0 10px 30px rgba(0,0,0,.35);
     font-size: 1rem;
 }
 
-.edit-review-card {
-    background: rgba(23, 23, 35, 0.75);
-    border: 1px solid rgba(139, 92, 246, 0.25);
-    border-radius: 20px;
-    padding: 32px;
-    backdrop-filter: blur(14px);
-    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.4);
+/* ==========================================================================
+   Advanced Product Search & Filtering Discovery Styles
+   ========================================================================== */
+.filter-card {
+    background: rgba(18, 18, 28, 0.88);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    border-radius: 24px;
+    padding: 28px 32px;
+    margin-bottom: 38px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 24px 50px rgba(0, 0, 0, 0.4), 0 0 35px rgba(139, 92, 246, 0.1);
 }
 
-.edit-review-product-preview {
+.filter-form {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+/* Row 1: Search & Dropdowns */
+.filter-top-row {
+    display: grid;
+    grid-template-columns: 1.8fr 1.1fr 1fr 1.1fr;
+    gap: 18px;
+    align-items: flex-end;
+}
+
+.filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.filter-field label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #A78BFA;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.filter-input-wrap {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 18px;
-    padding: 14px 18px;
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    width: 100%;
+}
+
+.filter-input-wrap .input-icon {
+    position: absolute;
+    left: 14px;
+    font-size: 0.95rem;
+    color: #94A3B8;
+    pointer-events: none;
+}
+
+.filter-input-wrap input {
+    padding-left: 38px !important;
+}
+
+.filter-field select,
+.filter-field input {
+    background: rgba(9, 9, 14, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #F8FAFC;
+    padding: 12px 16px;
     border-radius: 14px;
-    margin-bottom: 24px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    outline: none;
+    height: 48px;
+    box-sizing: border-box;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+    width: 100%;
 }
 
-.preview-media img {
-    width: 64px;
-    height: 64px;
-    object-fit: contain;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.03);
+.filter-field select option {
+    background: #12121A;
+    color: #F8FAFC;
+    padding: 10px;
 }
 
-.preview-info h3 {
-    font-size: 1.05rem;
-    color: #ffffff;
-    margin: 2px 0 4px 0;
+.filter-field select:focus,
+.filter-field input:focus {
+    border-color: #8B5CF6;
+    background: rgba(15, 15, 26, 0.98);
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.28);
 }
 
-.preview-category {
-    font-size: 0.75rem;
-    color: #a78bfa;
+.filter-clear-icon {
+    position: absolute;
+    right: 12px;
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    color: #CBD5E1;
+    font-size: 1.2rem;
+    line-height: 1;
+    cursor: pointer;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: all 0.2s ease;
+}
+
+.filter-clear-icon:hover {
+    color: #FFFFFF;
+    background: rgba(239, 68, 68, 0.3);
+}
+
+/* Row 2: Price Range & Filter Action Buttons */
+.filter-bottom-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 28px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-wrap: wrap;
+}
+
+.price-filter-container {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-width: 320px;
+}
+
+.price-section-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #A78BFA;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    letter-spacing: 1px;
+}
+
+.price-inputs-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.price-input-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    max-width: 170px;
+}
+
+.price-input-box .currency-symbol {
+    position: absolute;
+    left: 14px;
+    color: #A78BFA;
+    font-weight: 600;
+    font-size: 1rem;
+    pointer-events: none;
+}
+
+.price-input-box input {
+    background: rgba(9, 9, 14, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #F8FAFC;
+    padding: 12px 14px 12px 32px;
+    border-radius: 14px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    outline: none;
+    height: 48px;
+    width: 100%;
+    box-sizing: border-box;
+    transition: all 0.25s ease;
+}
+
+.price-input-box input:focus {
+    border-color: #8B5CF6;
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.28);
+}
+
+.price-range-sep {
+    color: #94A3B8;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+/* Quick Price Preset Chips */
+.price-quick-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.price-chip {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #CBD5E1;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.price-chip:hover {
+    background: rgba(139, 92, 246, 0.2);
+    border-color: rgba(139, 92, 246, 0.4);
+    color: #EDE9FE;
+}
+
+.price-chip.active-chip {
+    background: rgba(139, 92, 246, 0.35);
+    border-color: #8B5CF6;
+    color: #FFFFFF;
     font-weight: 600;
 }
 
-.preview-info p {
-    color: #38bdf8;
-    font-weight: 700;
-    margin: 0;
+/* Action Buttons Group */
+.filter-actions-group {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.apply-filters-btn {
+    background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+    color: #FFFFFF;
+    border: none;
+    padding: 13px 30px;
+    border-radius: 14px;
+    font-weight: 600;
+    font-size: 0.96rem;
+    cursor: pointer;
+    box-shadow: 0 12px 28px rgba(99, 102, 241, 0.32);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    box-sizing: border-box;
+    white-space: nowrap;
+}
+
+.apply-filters-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 36px rgba(139, 92, 246, 0.45);
+}
+
+.clear-filters-btn {
+    background: rgba(255, 255, 255, 0.06);
+    color: #CBD5E1;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 13px 24px;
+    border-radius: 14px;
+    font-weight: 500;
+    font-size: 0.95rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    height: 48px;
+    box-sizing: border-box;
+    white-space: nowrap;
+    transition: all 0.25s ease;
+}
+
+.clear-filters-btn:hover {
+    background: rgba(239, 68, 68, 0.15);
+    color: #FECACA;
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* Validation Alert */
+.filter-validation-msg {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #FCA5A5;
+    padding: 12px 18px;
+    border-radius: 14px;
+    font-size: 0.92rem;
+    font-weight: 500;
+    animation: fadeInAlert 0.3s ease;
+}
+
+@keyframes fadeInAlert {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Card Actions Spacing & Button Polish */
+.card-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+    width: 100%;
+}
+
+.cart-btn {
+    background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+    color: #FFFFFF;
+    border: none;
+    padding: 11px 16px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    width: 100%;
+    height: 44px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cart-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(139, 92, 246, 0.35);
+}
+
+.view-details-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 11px 18px;
+    border-radius: 12px;
+    font-weight: 500;
+    font-size: 0.9rem;
+    text-decoration: none;
+    height: 44px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.view-details-btn:hover {
+    background: rgba(139, 92, 246, 0.2);
+    border-color: rgba(139, 92, 246, 0.4);
+    color: #EDE9FE;
+}
+
+/* Empty Product State */
+.empty-product-state {
+    text-align: center;
+    padding: 65px 24px;
+    background: rgba(18, 18, 28, 0.55);
+    border: 1px dashed rgba(139, 92, 246, 0.3);
+    border-radius: 24px;
+    grid-column: 1 / -1;
+    color: #CBD5E1;
+}
+
+.empty-product-state .empty-search-icon {
+    font-size: 2.8rem;
+    margin-bottom: 14px;
+}
+
+.empty-product-state h3 {
+    color: #FFFFFF;
+    font-size: 1.4rem;
+    margin-bottom: 8px;
+}
+
+.empty-product-state p {
+    color: #94A3B8;
+    max-width: 520px;
+    margin: 0 auto;
+    font-size: 0.96rem;
+    line-height: 1.6;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1050px) {
+    .filter-top-row {
+        grid-template-columns: 1fr 1fr;
+    }
 }
 
 @media (max-width: 768px) {
-    .reviews-layout-grid {
+    .filter-card {
+        padding: 20px 18px;
+        border-radius: 20px;
+    }
+    
+    .filter-top-row {
         grid-template-columns: 1fr;
+        gap: 14px;
+    }
+
+    .filter-bottom-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 20px;
+    }
+
+    .price-filter-container {
+        min-width: 100%;
+    }
+
+    .price-input-box {
+        max-width: 100%;
+    }
+
+    .filter-actions-group {
+        flex-direction: column;
+        width: 100%;
+        gap: 12px;
+    }
+
+    .apply-filters-btn,
+    .clear-filters-btn {
+        width: 100%;
+        justify-content: center;
     }
 }
+
+
 
 
 
