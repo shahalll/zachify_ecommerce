@@ -75,16 +75,17 @@ Add New Product - Zachify Admin
                     </datalist>
                 </div>
 
-                <!-- Price -->
+                <!-- Selling Price -->
                 <div>
-                    <label class="form-field-label">Price (₹) *</label>
+                    <label class="form-field-label">Selling Price (₹) *</label>
                     <input
                         type="number"
                         step="0.01"
                         min="0.01"
+                        id="sellingPriceInput"
                         name="price"
                         value="{{ form_data.price if form_data else '' }}"
-                        placeholder="e.g. 74999.00"
+                        placeholder="e.g. 1999.00"
                         required
                     >
                 </div>
@@ -100,6 +101,88 @@ Add New Product - Zachify Admin
                         placeholder="e.g. 15"
                         required
                     >
+                </div>
+
+                <!-- Meesho Sourcing Section Header -->
+                <div class="form-group-full" style="margin-top: 10px; margin-bottom: -5px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.08);">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span style="font-size: 13px; font-weight: 700; color: #a78bfa; letter-spacing: 0.5px; text-transform: uppercase;">
+                            📦 Sourcing & Supplier Information (Internal / Admin Only)
+                        </span>
+                        <span style="font-size: 11px; background: rgba(167, 139, 250, 0.15); color: #c4b5fd; padding: 3px 8px; border-radius: 4px;">
+                            Hidden from Customers
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Source Platform -->
+                <div>
+                    <label class="form-field-label">Source Platform</label>
+                    <input
+                        type="text"
+                        name="source_platform"
+                        value="{{ form_data.source_platform if form_data and form_data.source_platform else 'Meesho' }}"
+                        placeholder="Meesho"
+                    >
+                </div>
+
+                <!-- Source Price -->
+                <div>
+                    <label class="form-field-label">Source Price (₹)</label>
+                    <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="sourcePriceInput"
+                        name="source_price"
+                        value="{{ form_data.source_price if form_data and form_data.source_price else '' }}"
+                        placeholder="Enter your expected purchase price"
+                    >
+                </div>
+
+                <!-- Source Product URL -->
+                <div class="form-group-full">
+                    <label class="form-field-label">Source Product URL</label>
+                    <input
+                        type="url"
+                        name="source_product_url"
+                        value="{{ form_data.source_product_url if form_data and form_data.source_product_url else '' }}"
+                        placeholder="https://www.meesho.com/..."
+                    >
+                </div>
+
+                <!-- Live Estimated Profit & Margin Card -->
+                <div class="form-group-full" id="profitPreviewBox" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 14px 18px; display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <span style="font-size: 12px; color: #6ee7b7; font-weight: 600; text-transform: uppercase;">Estimated Profit & Margin</span>
+                            <div style="display: flex; gap: 15px; align-items: baseline; margin-top: 4px;">
+                                <span style="font-size: 20px; font-weight: 800; color: #34d399;" id="profitAmountText">₹0.00</span>
+                                <span style="font-size: 14px; font-weight: 700; color: #a7f3d0; background: rgba(16, 185, 129, 0.2); padding: 2px 8px; border-radius: 6px;" id="profitMarginText">0.0%</span>
+                            </div>
+                        </div>
+                        <span style="font-size: 12px; color: #94a3b8;">
+                            Gross profit calculated automatically.
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Visibility & Status -->
+                <div class="form-group-full" style="padding: 14px 16px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; display: flex; align-items: center; justify-content: space-between;">
+                    <div>
+                        <span style="font-size: 14px; font-weight: 600; color: #ffffff;">Product Visibility</span>
+                        <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Active products appear on storefront and can be ordered. Inactive products are hidden from customers.</p>
+                    </div>
+                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: #38bdf8;">
+                        <input
+                            type="checkbox"
+                            name="is_active"
+                            value="1"
+                            style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;"
+                            {% if not form_data or form_data.is_active != '0' %}checked{% endif %}
+                        >
+                        <span>Active on Store</span>
+                    </label>
                 </div>
 
                 <!-- Image Filename or URL -->
@@ -153,6 +236,33 @@ Add New Product - Zachify Admin
     const imageInput = document.getElementById('productImageInput');
     const previewContainer = document.getElementById('imagePreviewContainer');
     const previewImg = document.getElementById('imagePreviewImg');
+
+    const sellingPriceInput = document.getElementById('sellingPriceInput');
+    const sourcePriceInput = document.getElementById('sourcePriceInput');
+    const profitPreviewBox = document.getElementById('profitPreviewBox');
+    const profitAmountText = document.getElementById('profitAmountText');
+    const profitMarginText = document.getElementById('profitMarginText');
+
+    function calculateProfit() {
+        if (!sellingPriceInput || !sourcePriceInput) return;
+        const sellingPrice = parseFloat(sellingPriceInput.value);
+        const sourcePrice = parseFloat(sourcePriceInput.value);
+
+        if (!isNaN(sellingPrice) && !isNaN(sourcePrice) && sellingPrice > 0) {
+            const profit = sellingPrice - sourcePrice;
+            const margin = (profit / sellingPrice) * 100;
+            profitAmountText.textContent = `${profit >= 0 ? '+' : ''}₹${profit.toFixed(2)}`;
+            profitAmountText.style.color = profit >= 0 ? '#34d399' : '#f87171';
+            profitMarginText.textContent = `${margin.toFixed(1)}%`;
+            profitPreviewBox.style.display = 'block';
+        } else {
+            profitPreviewBox.style.display = 'none';
+        }
+    }
+
+    if (sellingPriceInput) sellingPriceInput.addEventListener('input', calculateProfit);
+    if (sourcePriceInput) sourcePriceInput.addEventListener('input', calculateProfit);
+    calculateProfit();
 
     function updatePreview() {
         const val = imageInput ? imageInput.value.trim() : '';

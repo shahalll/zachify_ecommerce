@@ -31,9 +31,30 @@ My Orders - Zachify
                     </small>
                 </div>
 
-                <div>
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                     <span class="status-badge {{ order.status|lower }}">
                         {{ order.status }}
+                    </span>
+                    <span style="font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 700;
+                        {% if order.payment_status == 'Verification Required' %}
+                            background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);
+                        {% elif order.payment_status == 'Paid' %}
+                            background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
+                        {% elif order.payment_status == 'Failed' %}
+                            background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);
+                        {% else %}
+                            background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+                        {% endif %}
+                    ">
+                        {% if order.payment_status == 'Verification Required' %}
+                            ⏳ Payment Verification
+                        {% elif order.payment_status == 'Paid' %}
+                            ✓ Paid
+                        {% elif order.payment_status == 'Failed' %}
+                            ✕ Failed
+                        {% else %}
+                            {{ order.payment_status or 'Pending' }}
+                        {% endif %}
                     </span>
                 </div>
             </div>

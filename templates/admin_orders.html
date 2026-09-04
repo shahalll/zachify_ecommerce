@@ -32,11 +32,13 @@ Customer Orders - Zachify Admin
             <p>Total Orders</p>
         </div>
 
-        <div class="dashboard-card">
-            <div class="card-icon">⏳</div>
-            <h2>{{ orders|selectattr('status', 'equalto', 'Processing')|list|length }}</h2>
-            <p>Processing</p>
-        </div>
+        <a href="{{ url_for('admin_orders', payment_status='Verification Required') }}" style="text-decoration: none; color: inherit;">
+            <div class="dashboard-card" style="border: 1px solid {% if verification_required_count > 0 %}rgba(245, 158, 11, 0.5){% else %}rgba(255,255,255,0.08){% endif %}; background: {% if verification_required_count > 0 %}rgba(245, 158, 11, 0.08){% else %}rgba(255,255,255,0.02){% endif %};">
+                <div class="card-icon">⏳</div>
+                <h2 style="color: {% if verification_required_count > 0 %}#fbbf24{% else %}#ffffff{% endif %};">{{ verification_required_count }}</h2>
+                <p style="color: {% if verification_required_count > 0 %}#fde68a{% else %}#94a3b8{% endif %};">Payment Verification Required</p>
+            </div>
+        </a>
 
         <div class="dashboard-card">
             <div class="card-icon">🚚</div>
@@ -55,6 +57,9 @@ Customer Orders - Zachify Admin
     <div class="quick-actions">
         <a href="{{ url_for('admin') }}" class="quick-btn">
             ← Dashboard
+        </a>
+        <a href="{{ url_for('admin_payment_settings') }}" class="quick-btn">
+            ⚙️ UPI Payment Settings
         </a>
         <a href="{{ url_for('admin_products') }}" class="quick-btn">
             📦 Products
@@ -75,11 +80,20 @@ Customer Orders - Zachify Admin
         </div>
 
         <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <select id="paymentStatusFilter" class="inventory-search" style="width: 180px; cursor: pointer;">
+                <option value="">All Payment Status</option>
+                <option value="verification required" {% if payment_status_filter|lower == 'verification required' %}selected{% endif %}>Verification Required</option>
+                <option value="paid" {% if payment_status_filter|lower == 'paid' %}selected{% endif %}>Paid Only</option>
+                <option value="pending" {% if payment_status_filter|lower == 'pending' %}selected{% endif %}>Pending Only</option>
+                <option value="failed" {% if payment_status_filter|lower == 'failed' %}selected{% endif %}>Failed Only</option>
+            </select>
+
             <input
                 type="text"
                 id="orderSearchInput"
                 placeholder="Search by Order # or Customer..."
                 class="inventory-search"
+                value="{{ search_query or '' }}"
             >
         </div>
     </div>
@@ -91,14 +105,15 @@ Customer Orders - Zachify Admin
                     <th>Order No</th>
                     <th>Customer</th>
                     <th>Total</th>
-                    <th>Status</th>
+                    <th>Payment Status</th>
+                    <th>Order Status</th>
                     <th>Date</th>
                     <th style="width: 140px;">Action</th>
                 </tr>
             </thead>
             <tbody>
                 {% for order in orders %}
-                <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}">
+                <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}" data-payment="{{ (order.payment_status or 'pending')|lower }}">
                     <td>
                         <strong style="color: #a78bfa; font-family: monospace; font-size: 15px;">
                             {{ order.order_number }}
@@ -119,6 +134,30 @@ Customer Orders - Zachify Admin
                     </td>
 
                     <td>
+                        <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;
+                            {% if order.payment_status == 'Verification Required' %}
+                                background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);
+                            {% elif order.payment_status == 'Paid' %}
+                                background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
+                            {% elif order.payment_status == 'Failed' %}
+                                background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);
+                            {% else %}
+                                background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+                            {% endif %}
+                        ">
+                            {% if order.payment_status == 'Verification Required' %}
+                                ⏳ Verify ({{ order.payment_method or 'UPI' }})
+                            {% elif order.payment_status == 'Paid' %}
+                                ✓ Paid ({{ order.payment_method or 'UPI' }})
+                            {% elif order.payment_status == 'Failed' %}
+                                ✕ Failed
+                            {% else %}
+                                {{ order.payment_status or 'Pending' }}
+                            {% endif %}
+                        </span>
+                    </td>
+
+                    <td>
                         <span class="status-badge {{ order.status|lower }}">
                             {{ order.status }}
                         </span>
@@ -136,7 +175,7 @@ Customer Orders - Zachify Admin
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="6" style="text-align: center; color: #94a3b8; padding: 40px;">
+                    <td colspan="7" style="text-align: center; color: #94a3b8; padding: 40px;">
                         <div style="font-size: 36px; margin-bottom: 10px;">🧾</div>
                         <p style="font-size: 16px; font-weight: 600; color: #ffffff;">No customer orders placed yet.</p>
                     </td>
@@ -150,17 +189,26 @@ Customer Orders - Zachify Admin
 
 <script>
     const searchInput = document.getElementById('orderSearchInput');
+    const paymentStatusFilter = document.getElementById('paymentStatusFilter');
     const rows = document.querySelectorAll('.order-row');
 
-    if (searchInput) {
-        searchInput.addEventListener('input', function() {
-            const query = this.value.trim().toLowerCase();
-            rows.forEach(row => {
-                const text = row.getAttribute('data-search') || '';
-                row.style.display = (!query || text.includes(query)) ? '' : 'none';
-            });
+    function filterOrders() {
+        const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        const selectedPayment = paymentStatusFilter ? paymentStatusFilter.value.trim().toLowerCase() : '';
+
+        rows.forEach(row => {
+            const searchData = row.getAttribute('data-search') || '';
+            const paymentData = row.getAttribute('data-payment') || '';
+
+            const matchSearch = !query || searchData.includes(query);
+            const matchPayment = !selectedPayment || paymentData.includes(selectedPayment);
+
+            row.style.display = (matchSearch && matchPayment) ? '' : 'none';
         });
     }
+
+    if (searchInput) searchInput.addEventListener('input', filterOrders);
+    if (paymentStatusFilter) paymentStatusFilter.addEventListener('change', filterOrders);
 </script>
 
 {% endblock %}

@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+
+{% block title %}
+UPI Payment Settings - Zachify Admin
+{% endblock %}
+
+{% block content %}
+<div class="admin-container">
+
+    <div class="admin-header">
+        <div>
+            <p class="admin-kicker">PAYMENT GATEWAY & STORE SETTINGS</p>
+            <h1>UPI Payment Configuration</h1>
+            <p class="admin-subtitle">
+                Configure your store's UPI payment details, QR code, and customer instructions.
+            </p>
+        </div>
+
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <a href="{{ url_for('admin_orders') }}" class="quick-btn" style="display: inline-flex; align-items: center; gap: 8px;">
+                🧾 View Orders
+            </a>
+            <a href="{{ url_for('admin') }}" class="quick-btn" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);">
+                ← Dashboard
+            </a>
+        </div>
+    </div>
+
+    <!-- Quick Navigation -->
+    <div class="quick-actions">
+        <a href="{{ url_for('admin_orders') }}" class="quick-btn">
+            🧾 Orders
+        </a>
+        <a href="{{ url_for('admin_products') }}" class="quick-btn">
+            📦 Products
+        </a>
+        <a href="{{ url_for('admin_users') }}" class="quick-btn">
+            👥 Users
+        </a>
+        <a href="{{ url_for('admin_reviews') }}" class="quick-btn">
+            ⭐ Reviews
+        </a>
+    </div>
+
+    <div class="admin-form-card" style="max-width: 800px; margin: 0 auto;">
+        <form method="POST" action="{{ url_for('admin_payment_settings') }}" enctype="multipart/form-data">
+
+            <div class="product-form-grid" style="display: flex; flex-direction: column; gap: 24px;">
+
+                <!-- Payment Method Enablement Toggles -->
+                <div style="padding: 16px 20px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;">
+                    <h3 style="font-size: 15px; color: #f8fafc; margin-bottom: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">
+                        💳 Active Payment Methods
+                    </h3>
+                    
+                    <div style="display: flex; flex-direction: column; gap: 14px;">
+                        <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
+                            <div>
+                                <span style="font-size: 15px; font-weight: 600; color: #ffffff;">📱 Enable UPI Payments</span>
+                                <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Allow customers to pay via UPI QR code and submit payment verification screenshots.</p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                name="is_upi_enabled"
+                                value="1"
+                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6;"
+                                {% if settings.is_upi_enabled %}checked{% endif %}
+                            >
+                        </label>
+
+                        <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
+                            <div>
+                                <span style="font-size: 15px; font-weight: 600; color: #ffffff;">💵 Enable Cash on Delivery (COD)</span>
+                                <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Allow customers to pay in cash upon package delivery.</p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                name="is_cod_enabled"
+                                value="1"
+                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6;"
+                                {% if settings.is_cod_enabled %}checked{% endif %}
+                            >
+                        </label>
+                    </div>
+                </div>
+
+                <!-- UPI ID -->
+                <div>
+                    <label class="form-field-label">Store UPI ID (VPA) *</label>
+                    <input
+                        type="text"
+                        name="upi_id"
+                        id="upiIdInput"
+                        value="{{ settings.upi_id or '' }}"
+                        placeholder="e.g. zachify@okhdfcbank or merchant@upi"
+                        style="font-family: monospace; font-size: 15px;"
+                    >
+                    <small style="color: #94a3b8; font-size: 12px; margin-top: 4px; display: block;">
+                        Customers will see this UPI ID at checkout and can copy it to make payment.
+                    </small>
+                </div>
+
+                <!-- UPI QR Code Upload & Preview -->
+                <div>
+                    <label class="form-field-label">UPI QR Code Image</label>
+                    <input
+                        type="file"
+                        name="upi_qr_image"
+                        id="qrFileInput"
+                        accept="image/png, image/jpeg, image/jpg, image/webp"
+                        style="padding: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #cbd5e1; width: 100%; cursor: pointer;"
+                    >
+                    <small style="color: #94a3b8; font-size: 12px; margin-top: 4px; display: block;">
+                        Accepted formats: PNG, JPG, JPEG, WebP. Recommended: Square image showing your merchant/store QR code.
+                    </small>
+
+                    <!-- QR Preview Box -->
+                    <div id="qrPreviewContainer" style="margin-top: 15px; padding: 16px; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.15); border-radius: 10px; display: flex; gap: 16px; align-items: center;">
+                        <div style="width: 130px; height: 130px; background: #ffffff; border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">
+                            {% if settings.upi_qr_image %}
+                                <img id="qrPreviewImg" src="{{ url_for('static', filename='uploads/qr/' + settings.upi_qr_image) }}" alt="UPI QR Code" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                            {% else %}
+                                <img id="qrPreviewImg" src="" alt="UPI QR Code" style="max-width: 100%; max-height: 100%; object-fit: contain; display: none;">
+                                <span id="noQrText" style="color: #64748b; font-size: 12px; text-align: center; font-weight: 600;">No QR Uploaded</span>
+                            {% endif %}
+                        </div>
+                        <div>
+                            <span style="font-size: 14px; font-weight: 700; color: #ffffff; display: block;">QR Code Preview</span>
+                            <p style="font-size: 12px; color: #94a3b8; margin: 4px 0 0 0;">
+                                This QR code will be presented to customers during the UPI checkout step.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- UPI Payment Instructions -->
+                <div>
+                    <label class="form-field-label">Customer Payment Instructions</label>
+                    <textarea
+                        name="upi_instructions"
+                        rows="4"
+                        placeholder="Step-by-step instructions for the customer..."
+                        style="width: 100%;"
+                    >{{ settings.upi_instructions or '' }}</textarea>
+                    <small style="color: #94a3b8; font-size: 12px; margin-top: 4px; display: block;">
+                        Provide clear steps on scanning the QR code, paying the exact amount, and submitting their screenshot.
+                    </small>
+                </div>
+
+            </div>
+
+            <div style="display: flex; gap: 15px; margin-top: 30px; flex-wrap: wrap;">
+                <button type="submit" class="quick-btn add-btn" style="font-size: 16px; padding: 14px 28px;">
+                    💾 Save Payment Settings
+                </button>
+                <a href="{{ url_for('admin') }}" class="quick-btn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); display: inline-flex; align-items: center;">
+                    Cancel
+                </a>
+            </div>
+
+        </form>
+    </div>
+
+</div>
+
+<script>
+    const qrFileInput = document.getElementById('qrFileInput');
+    const qrPreviewImg = document.getElementById('qrPreviewImg');
+    const noQrText = document.getElementById('noQrText');
+
+    if (qrFileInput) {
+        qrFileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    qrPreviewImg.src = evt.target.result;
+                    qrPreviewImg.style.display = 'block';
+                    if (noQrText) noQrText.style.display = 'none';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    }
+</script>
+{% endblock %}

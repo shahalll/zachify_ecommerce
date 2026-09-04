@@ -40,14 +40,43 @@ Order #{{ order.order_number }} - Zachify
                     <strong>💳 {{ order.payment_method or 'Cash on Delivery' }}</strong>
                 </div>
                 <div class="order-info-row">
+                    <span>Payment Status</span>
+                    <strong>
+                        {% if order.payment_status == 'Verification Required' %}
+                            <span style="color: #fbbf24; font-weight: 700;">⏳ Payment Verification</span>
+                        {% elif order.payment_status == 'Paid' %}
+                            <span style="color: #34d399; font-weight: 700;">✓ Paid</span>
+                        {% elif order.payment_status == 'Failed' %}
+                            <span style="color: #f87171; font-weight: 700;">✕ Payment Failed</span>
+                        {% else %}
+                            <span style="color: #cbd5e1;">{{ order.payment_status or 'Pending' }}</span>
+                        {% endif %}
+                    </strong>
+                </div>
+                {% if order.payment_reference %}
+                <div class="order-info-row">
+                    <span>UPI Reference / UTR</span>
+                    <span style="font-family: monospace; color: #f8fafc;">{{ order.payment_reference }}</span>
+                </div>
+                {% endif %}
+                <div class="order-info-row">
                     <span>Order Date</span>
                     <span>{{ order.created_at.strftime("%d %b %Y, %I:%M %p") }}</span>
                 </div>
                 <div class="order-info-row">
-                    <span>Total Paid</span>
+                    <span>Total Amount</span>
                     <strong style="color: #38bdf8; font-size: 1.1rem;">₹{{ "%.2f"|format(order.total_amount) }}</strong>
                 </div>
             </div>
+            {% if order.payment_status == 'Failed' %}
+            <div style="margin-top: 14px; padding: 10px 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; font-size: 13px; color: #fca5a5;">
+                ⚠️ Payment could not be verified. Please contact Zachify support on WhatsApp for assistance.
+            </div>
+            {% elif order.payment_status == 'Verification Required' %}
+            <div style="margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; font-size: 13px; color: #fde68a;">
+                ⏳ Your payment is currently being verified against our bank records.
+            </div>
+            {% endif %}
         </div>
 
         <!-- Delivery Address Card -->

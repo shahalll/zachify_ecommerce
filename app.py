@@ -1,8 +1,10 @@
+import os
 import uuid
 from functools import wraps
 from datetime import datetime
 import click
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import or_, desc, func, text, inspect
 
@@ -11,6 +13,21 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = "zachify_secret_key"
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///zachify.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8MB max upload
+
+PAYMENT_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "payments")
+QR_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "qr")
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+
+os.makedirs(PAYMENT_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(QR_UPLOAD_FOLDER, exist_ok=True)
+
+
+def is_allowed_image(filename):
+    if filename and "." in filename:
+        ext = filename.rsplit(".", 1)[1].lower()
+        return ext in ALLOWED_IMAGE_EXTENSIONS
+    return False
 
 db = SQLAlchemy(app)
 
@@ -130,21 +147,42 @@ def migrate_sqlite_schema():
                     ("shipping_state", "VARCHAR(100)"),
                     ("shipping_pin", "VARCHAR(20)"),
                     ("payment_method", "VARCHAR(50) DEFAULT 'Cash on Delivery'"),
+                    ("payment_status", "VARCHAR(50) DEFAULT 'Pending'"),
+                    ("payment_reference", "VARCHAR(100)"),
+                    ("payment_screenshot", "VARCHAR(255)"),
+                    ("payment_verified_at", "DATETIME"),
+                    ("payment_notes", "TEXT"),
                 ]
                 for col_name, col_type in order_fields_to_add:
                     if col_name not in order_columns:
                         conn.execute(text(f'ALTER TABLE "order" ADD COLUMN {col_name} {col_type};'))
+                # Ensure existing records have payment_status set to Pending
+                conn.execute(text('UPDATE "order" SET payment_status = \'Pending\' WHERE payment_status IS NULL;'))
 
             if "product" in table_names:
                 product_columns = [col["name"] for col in inspector.get_columns("product")]
                 if "stock" not in product_columns:
                     conn.execute(text("ALTER TABLE product ADD COLUMN stock INTEGER DEFAULT 0;"))
+                if "source_platform" not in product_columns:
+                    conn.execute(text("ALTER TABLE product ADD COLUMN source_platform VARCHAR(100) DEFAULT 'Meesho';"))
+                if "source_product_url" not in product_columns:
+                    conn.execute(text("ALTER TABLE product ADD COLUMN source_product_url VARCHAR(500);"))
+                if "source_price" not in product_columns:
+                    conn.execute(text("ALTER TABLE product ADD COLUMN source_price FLOAT;"))
+                if "is_active" not in product_columns:
+                    conn.execute(text("ALTER TABLE product ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1;"))
+                # Ensure existing records have is_active set to 1
+                conn.execute(text("UPDATE product SET is_active = 1 WHERE is_active IS NULL;"))
 
             conn.commit()
 
         if "review" not in table_names:
             Review.__table__.create(db.engine, checkfirst=True)
 
+        if "payment_setting" not in table_names:
+            PaymentSetting.__table__.create(db.engine, checkfirst=True)
+
+        PaymentSetting.get_settings()
         ensure_default_admins()
     except Exception as e:
         print(f"Migration notice: {e}")
@@ -203,8 +241,28 @@ class Product(db.Model):
 
     stock = db.Column(db.Integer, default=0)
 
+    # Meesho / Reselling Source Fields
+    source_platform = db.Column(db.String(100), nullable=True, default="Meesho")
+    source_product_url = db.Column(db.String(500), nullable=True)
+    source_price = db.Column(db.Float, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
     wishlists = db.relationship("Wishlist", backref="product", lazy=True, cascade="all, delete-orphan")
     reviews = db.relationship("Review", backref="product", lazy=True, cascade="all, delete-orphan")
+
+    @property
+    def estimated_profit(self):
+        """Estimated Gross Profit: Selling Price - Source Price"""
+        if self.price is not None and self.source_price is not None:
+            return round(self.price - self.source_price, 2)
+        return None
+
+    @property
+    def profit_margin(self):
+        """Estimated Profit Margin %: ((Selling Price - Source Price) / Selling Price) * 100"""
+        if self.price is not None and self.price > 0 and self.source_price is not None:
+            return round(((self.price - self.source_price) / self.price) * 100, 1)
+        return None
 
     @property
     def average_rating(self):
@@ -265,6 +323,48 @@ class Review(db.Model):
     )
 
 
+class PaymentSetting(db.Model):
+    __tablename__ = "payment_setting"
+
+    id = db.Column(db.Integer, primary_key=True)
+    upi_id = db.Column(db.String(120), nullable=True, default="zachify@upi")
+    upi_qr_image = db.Column(db.String(255), nullable=True, default="")
+    upi_instructions = db.Column(
+        db.Text,
+        nullable=True,
+        default=(
+            "1. Scan the QR code using any UPI app (GPay, PhonePe, Paytm, BHIM, etc.).\n"
+            "2. Pay the exact grand total shown for your order.\n"
+            "3. Enter the UPI Transaction ID / UTR and upload your payment screenshot below."
+        ),
+    )
+    is_upi_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    is_cod_enabled = db.Column(db.Boolean, default=True, nullable=False)
+
+    @classmethod
+    def get_settings(cls):
+        settings = cls.query.get(1)
+        if not settings:
+            settings = cls(
+                id=1,
+                upi_id="zachify@upi",
+                upi_qr_image="",
+                upi_instructions=(
+                    "1. Scan the QR code using any UPI app (GPay, PhonePe, Paytm, BHIM, etc.).\n"
+                    "2. Pay the exact grand total shown for your order.\n"
+                    "3. Enter the UPI Transaction ID / UTR and upload your payment screenshot below."
+                ),
+                is_upi_enabled=True,
+                is_cod_enabled=True,
+            )
+            db.session.add(settings)
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+        return settings
+
+
 class Order(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -283,6 +383,11 @@ class Order(db.Model):
 
     # Payment details
     payment_method = db.Column(db.String(50), nullable=True, default="Cash on Delivery")
+    payment_status = db.Column(db.String(50), nullable=False, default="Pending")
+    payment_reference = db.Column(db.String(100), nullable=True)
+    payment_screenshot = db.Column(db.String(255), nullable=True)
+    payment_verified_at = db.Column(db.DateTime, nullable=True)
+    payment_notes = db.Column(db.Text, nullable=True)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -313,6 +418,10 @@ def seed_default_products():
                 category="electronics",
                 description="Intel Core i5 Laptop with 16GB RAM",
                 stock=10,
+                source_platform="Meesho",
+                source_product_url="https://www.meesho.com/s/p/dell-inspiron-laptop",
+                source_price=48000.00,
+                is_active=True,
             ),
             Product(
                 name="iphone 15 pro",
@@ -321,6 +430,10 @@ def seed_default_products():
                 category="electronics",
                 description="unused condition",
                 stock=4,
+                source_platform="Meesho",
+                source_product_url="https://www.meesho.com/s/p/iphone-15-pro",
+                source_price=58000.00,
+                is_active=True,
             ),
             Product(
                 name="converse",
@@ -329,6 +442,10 @@ def seed_default_products():
                 category="fashion",
                 description="premium quality shoe",
                 stock=2,
+                source_platform="Meesho",
+                source_product_url="https://www.meesho.com/s/p/converse-sneakers",
+                source_price=1899.00,
+                is_active=True,
             ),
             Product(
                 name="Sony WH-CH520",
@@ -337,6 +454,10 @@ def seed_default_products():
                 category="electronics",
                 description="lightweight headphone",
                 stock=5,
+                source_platform="Meesho",
+                source_product_url="https://www.meesho.com/s/p/sony-wh-ch520",
+                source_price=3499.00,
+                is_active=True,
             ),
         ]
         db.session.add_all(products)
@@ -408,7 +529,7 @@ def dashboard():
 @app.route("/")
 def home():
 
-    products = Product.query.all()
+    products = Product.query.filter_by(is_active=True).all()
 
     wishlist_ids = get_user_wishlist_ids(get_current_user())
     return render_template("index.html", products=products, wishlist_ids=wishlist_ids)
@@ -436,6 +557,7 @@ def search_suggestions():
     search_term = f"%{query}%"
 
     products = Product.query.filter(
+        Product.is_active == True,
         or_(
             Product.name.ilike(search_term),
             Product.category.ilike(search_term),
@@ -467,7 +589,8 @@ def build_product_query(args):
     availability_filter = args.get("availability", "all").strip().lower()
     sort_by = args.get("sort", "default").strip().lower()
 
-    query = Product.query
+    # Public catalog displays active products
+    query = Product.query.filter(Product.is_active == True)
     validation_error = None
     min_price = None
     max_price = None
@@ -558,10 +681,10 @@ def products():
     filtered_products = query.all()
     wishlist_ids = get_user_wishlist_ids(get_current_user())
 
-    # Dynamically fetch unique categories present in the database
+    # Dynamically fetch unique categories present for active products
     categories_raw = (
         db.session.query(Product.category)
-        .filter(Product.category.isnot(None), Product.category != "")
+        .filter(Product.is_active == True, Product.category.isnot(None), Product.category != "")
         .distinct()
         .order_by(Product.category.asc())
         .all()
@@ -611,9 +734,13 @@ def has_user_purchased_product(user_id, product_id):
 @app.route("/product/<int:id>")
 def product_detail(id):
     product = Product.query.get_or_404(id)
-    reviews = Review.query.filter_by(product_id=id).order_by(Review.created_at.desc()).all()
-
     current_user = get_current_user()
+
+    # Hide inactive products from regular customers (admins can still preview them)
+    if not product.is_active and (not current_user or not bool(current_user.is_admin)):
+        abort(404)
+
+    reviews = Review.query.filter_by(product_id=id).order_by(Review.created_at.desc()).all()
     has_purchased = has_user_purchased_product(current_user.id, id) if current_user else False
     user_review = Review.query.filter_by(user_id=current_user.id, product_id=id).first() if current_user else None
 
@@ -972,6 +1099,10 @@ def admin():
         description = request.form.get("description", "").strip()
         price_raw = request.form.get("price", "").strip()
         stock_raw = request.form.get("stock", "").strip()
+        source_platform = request.form.get("source_platform", "Meesho").strip() or "Meesho"
+        source_product_url = request.form.get("source_product_url", "").strip()
+        source_price_raw = request.form.get("source_price", "").strip()
+        is_active = request.form.get("is_active", "1") in ("1", "true", "True", "on", True, 1)
 
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
@@ -984,6 +1115,19 @@ def admin():
                 elif stock < 0:
                     flash("Stock quantity cannot be negative.", "danger")
                 else:
+                    source_price = None
+                    if source_price_raw != "":
+                        try:
+                            source_price = float(source_price_raw)
+                            if source_price < 0:
+                                flash("Source price cannot be negative.", "danger")
+                                source_price = None
+                        except ValueError:
+                            flash("Please enter a valid numeric source price.", "danger")
+
+                    if source_product_url and not (source_product_url.startswith("http://") or source_product_url.startswith("https://")):
+                        flash("Source product URL must start with http:// or https://", "warning")
+
                     new_product = Product(
                         name=name,
                         price=price,
@@ -991,6 +1135,10 @@ def admin():
                         category=category,
                         description=description,
                         stock=stock,
+                        source_platform=source_platform,
+                        source_product_url=source_product_url or None,
+                        source_price=source_price,
+                        is_active=is_active,
                     )
                     db.session.add(new_product)
                     db.session.commit()
@@ -1005,6 +1153,7 @@ def admin():
     total_products = Product.query.count()
     total_users = User.query.count()
     total_orders = Order.query.count()
+    pending_verification_count = Order.query.filter_by(payment_status="Verification Required").count()
 
     total_revenue = db.session.query(
         func.sum(Order.total_amount)
@@ -1016,7 +1165,8 @@ def admin():
         total_products=total_products,
         total_users=total_users,
         total_orders=total_orders,
-        total_revenue=total_revenue
+        total_revenue=total_revenue,
+        pending_verification_count=pending_verification_count,
     )
 
 
@@ -1025,6 +1175,7 @@ def admin():
 def admin_products():
     search_query = request.args.get("q", "").strip()
     selected_category = request.args.get("category", "").strip()
+    status_filter = request.args.get("status", "").strip().lower()
 
     query = Product.query
     if search_query:
@@ -1034,15 +1185,23 @@ def admin_products():
                 Product.name.ilike(search_term),
                 Product.category.ilike(search_term),
                 Product.description.ilike(search_term),
+                Product.source_platform.ilike(search_term),
             )
         )
     if selected_category:
         query = query.filter(Product.category.ilike(selected_category))
 
+    if status_filter == "active":
+        query = query.filter(Product.is_active == True)
+    elif status_filter == "inactive":
+        query = query.filter(Product.is_active == False)
+
     products = query.order_by(Product.id.desc()).all()
 
     all_products = Product.query.all()
     total_products = len(all_products)
+    active_count = sum(1 for p in all_products if p.is_active)
+    inactive_count = total_products - active_count
     in_stock_count = sum(1 for p in all_products if p.stock > 3)
     low_stock_count = sum(1 for p in all_products if 0 < p.stock <= 3)
     out_of_stock_count = sum(1 for p in all_products if p.stock <= 0)
@@ -1052,12 +1211,15 @@ def admin_products():
         "admin_products.html",
         products=products,
         total_products=total_products,
+        active_count=active_count,
+        inactive_count=inactive_count,
         in_stock_count=in_stock_count,
         low_stock_count=low_stock_count,
         out_of_stock_count=out_of_stock_count,
         categories=categories,
         search_query=search_query,
         selected_category=selected_category,
+        status_filter=status_filter,
     )
 
 
@@ -1075,6 +1237,10 @@ def admin_add_product():
         description = request.form.get("description", "").strip()
         price_raw = request.form.get("price", "").strip()
         stock_raw = request.form.get("stock", "").strip()
+        source_platform = request.form.get("source_platform", "Meesho").strip() or "Meesho"
+        source_product_url = request.form.get("source_product_url", "").strip()
+        source_price_raw = request.form.get("source_price", "").strip()
+        is_active = request.form.get("is_active") in ("1", "true", "True", "on", True, 1)
 
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
@@ -1086,7 +1252,7 @@ def admin_add_product():
                 flash("Price must be greater than 0.", "danger")
                 return render_template("admin_add_product.html", categories=categories, form_data=request.form)
         except ValueError:
-            flash("Please enter a valid numeric price.", "danger")
+            flash("Please enter a valid numeric selling price.", "danger")
             return render_template("admin_add_product.html", categories=categories, form_data=request.form)
 
         try:
@@ -1098,6 +1264,21 @@ def admin_add_product():
             flash("Please enter a valid numeric stock quantity.", "danger")
             return render_template("admin_add_product.html", categories=categories, form_data=request.form)
 
+        source_price = None
+        if source_price_raw != "":
+            try:
+                source_price = float(source_price_raw)
+                if source_price < 0:
+                    flash("Source price cannot be negative.", "danger")
+                    return render_template("admin_add_product.html", categories=categories, form_data=request.form)
+            except ValueError:
+                flash("Please enter a valid numeric source price.", "danger")
+                return render_template("admin_add_product.html", categories=categories, form_data=request.form)
+
+        if source_product_url and not (source_product_url.startswith("http://") or source_product_url.startswith("https://")):
+            flash("Source product URL must start with http:// or https://", "danger")
+            return render_template("admin_add_product.html", categories=categories, form_data=request.form)
+
         new_product = Product(
             name=name,
             price=price,
@@ -1105,6 +1286,10 @@ def admin_add_product():
             category=category,
             description=description,
             stock=stock,
+            source_platform=source_platform,
+            source_product_url=source_product_url or None,
+            source_price=source_price,
+            is_active=is_active,
         )
 
         db.session.add(new_product)
@@ -1113,17 +1298,87 @@ def admin_add_product():
         flash(f"Product '{new_product.name}' added successfully!", "success")
         return redirect(url_for("admin_products"))
 
-    return render_template("admin_add_product.html", categories=categories, form_data={})
+    return render_template("admin_add_product.html", categories=categories, form_data={"source_platform": "Meesho", "is_active": "1"})
 
 
 @app.route("/admin/orders")
 @admin_required
 def admin_orders():
-    orders = Order.query.order_by(Order.created_at.desc()).all()
+    search_query = request.args.get("q", "").strip()
+    status_filter = request.args.get("status", "").strip()
+    payment_status_filter = request.args.get("payment_status", "").strip()
+
+    query = Order.query
+
+    if search_query:
+        search_term = f"%{search_query}%"
+        query = query.filter(
+            or_(
+                Order.order_number.ilike(search_term),
+                Order.shipping_full_name.ilike(search_term),
+                Order.shipping_phone.ilike(search_term),
+                Order.payment_reference.ilike(search_term),
+            )
+        )
+
+    if status_filter:
+        query = query.filter(Order.status == status_filter)
+
+    if payment_status_filter:
+        query = query.filter(Order.payment_status == payment_status_filter)
+
+    orders = query.order_by(Order.created_at.desc()).all()
+    all_orders = Order.query.all()
+
+    verification_required_count = sum(1 for o in all_orders if o.payment_status == "Verification Required")
+    paid_count = sum(1 for o in all_orders if o.payment_status == "Paid")
+
     return render_template(
         "admin_orders.html",
-        orders=orders
+        orders=orders,
+        search_query=search_query,
+        status_filter=status_filter,
+        payment_status_filter=payment_status_filter,
+        verification_required_count=verification_required_count,
+        paid_count=paid_count,
     )
+
+
+@app.route("/admin/payment-settings", methods=["GET", "POST"])
+@admin_required
+def admin_payment_settings():
+    settings = PaymentSetting.get_settings()
+
+    if request.method == "POST":
+        upi_id = request.form.get("upi_id", "").strip()
+        upi_instructions = request.form.get("upi_instructions", "").strip()
+        is_upi_enabled = "is_upi_enabled" in request.form
+        is_cod_enabled = "is_cod_enabled" in request.form
+
+        if is_upi_enabled and not upi_id:
+            flash("UPI ID cannot be empty when UPI payment is enabled.", "danger")
+            return render_template("admin_payment_settings.html", settings=settings)
+
+        qr_file = request.files.get("upi_qr_image")
+        if qr_file and qr_file.filename:
+            if not is_allowed_image(qr_file.filename):
+                flash("Invalid image format for QR code. Please upload PNG, JPG, JPEG, or WebP.", "danger")
+                return render_template("admin_payment_settings.html", settings=settings)
+            ext = qr_file.filename.rsplit(".", 1)[1].lower()
+            new_qr_filename = f"upi_qr_{uuid.uuid4().hex[:10]}.{ext}"
+            qr_file.save(os.path.join(QR_UPLOAD_FOLDER, new_qr_filename))
+            settings.upi_qr_image = new_qr_filename
+
+        settings.upi_id = upi_id
+        settings.upi_instructions = upi_instructions
+        settings.is_upi_enabled = is_upi_enabled
+        settings.is_cod_enabled = is_cod_enabled
+
+        db.session.commit()
+        flash("UPI Payment settings updated successfully!", "success")
+        return redirect(url_for("admin_payment_settings"))
+
+    return render_template("admin_payment_settings.html", settings=settings)
 
 
 @app.route("/admin/order/<int:order_id>", methods=["GET", "POST"])
@@ -1156,6 +1411,32 @@ def admin_order_details(order_id):
         order=order,
         status_options=allowed_statuses,
     )
+
+
+@app.route("/admin/order/<int:order_id>/verify-payment", methods=["POST"])
+@admin_required
+def admin_verify_payment(order_id):
+    order = Order.query.get_or_404(order_id)
+    action = request.form.get("action", "").strip().lower()
+    admin_notes = request.form.get("admin_notes", "").strip()
+
+    if action == "confirm":
+        order.payment_status = "Paid"
+        order.payment_verified_at = datetime.utcnow()
+        if admin_notes:
+            order.payment_notes = admin_notes
+        db.session.commit()
+        flash(f"Payment for Order #{order.order_number} has been verified and confirmed as 'Paid'!", "success")
+    elif action == "reject":
+        order.payment_status = "Failed"
+        if admin_notes:
+            order.payment_notes = admin_notes
+        db.session.commit()
+        flash(f"Payment for Order #{order.order_number} has been marked as 'Failed' (Rejected).", "warning")
+    else:
+        flash("Invalid payment verification action.", "danger")
+
+    return redirect(url_for("admin_order_details", order_id=order.id))
 
 
 @app.route("/admin/order/<int:order_id>/status")
@@ -1359,6 +1640,7 @@ def checkout():
 
     current_user = get_current_user()
     summary = get_cart_summary()
+    payment_settings = PaymentSetting.get_settings()
 
     if not summary["products"]:
         flash("Your cart is empty. Please add products before checking out.", "warning")
@@ -1372,7 +1654,8 @@ def checkout():
         city = request.form.get("city", "").strip()
         state = request.form.get("state", "").strip()
         pin = request.form.get("pin", "").strip()
-        payment_method_raw = request.form.get("payment_method", "cod").strip()
+        payment_method_raw = request.form.get("payment_method", "upi" if payment_settings.is_upi_enabled else "cod").strip()
+        payment_reference = request.form.get("payment_reference", "").strip()
 
         # Validate required shipping fields
         if not full_name or not phone or not address or not city or not state or not pin:
@@ -1388,6 +1671,7 @@ def checkout():
                 cart_items=summary["products"],
                 form_data=request.form,
                 current_user=current_user,
+                payment_settings=payment_settings,
             )
 
         # Normalize human-readable payment method
@@ -1398,7 +1682,39 @@ def checkout():
             "cash on delivery": "Cash on Delivery",
             "credit / debit card": "Credit / Debit Card",
         }
-        payment_method = payment_method_map.get(payment_method_raw.lower(), payment_method_raw if payment_method_raw else "Cash on Delivery")
+        
+        # Handle payment screenshot upload
+        saved_screenshot = None
+        screenshot_file = request.files.get("payment_screenshot")
+        if screenshot_file and screenshot_file.filename:
+            if not is_allowed_image(screenshot_file.filename):
+                flash("Invalid screenshot image format. Allowed formats: PNG, JPG, JPEG, WebP.", "danger")
+                return render_template(
+                    "checkout.html",
+                    products=[item["product"] for item in summary["products"]],
+                    cart=summary["cart"],
+                    subtotal=summary["subtotal"],
+                    shipping=summary["shipping"],
+                    discount=summary["discount"],
+                    grand_total=summary["grand_total"],
+                    cart_items=summary["products"],
+                    form_data=request.form,
+                    current_user=current_user,
+                    payment_settings=payment_settings,
+                )
+            ext = screenshot_file.filename.rsplit(".", 1)[1].lower()
+            saved_screenshot = f"pay_scr_{uuid.uuid4().hex[:12]}.{ext}"
+            screenshot_file.save(os.path.join(PAYMENT_UPLOAD_FOLDER, saved_screenshot))
+
+        if payment_method_raw.lower() == "upi":
+            payment_method = "UPI"
+            payment_status = "Verification Required"
+        elif payment_method_raw.lower() in ("cod", "cash on delivery"):
+            payment_method = "Cash on Delivery"
+            payment_status = "Pending"
+        else:
+            payment_method = payment_method_map.get(payment_method_raw.lower(), payment_method_raw if payment_method_raw else "Cash on Delivery")
+            payment_status = "Pending"
 
         # Atomic Transaction for Order Creation & Stock Deduction
         try:
@@ -1421,9 +1737,9 @@ def checkout():
                 pid = int(pid_str)
                 product = Product.query.get(pid)
 
-                if not product:
+                if not product or not product.is_active:
                     db.session.rollback()
-                    flash("A product in your cart is no longer available. Please review your cart.", "danger")
+                    flash(f"A product in your cart ('{product.name if product else 'Item'}') is no longer available. Please review your cart.", "danger")
                     return redirect(url_for("cart"))
 
                 if product.stock < quantity:
@@ -1465,6 +1781,9 @@ def checkout():
                 shipping_state=state,
                 shipping_pin=pin,
                 payment_method=payment_method,
+                payment_status=payment_status,
+                payment_reference=payment_reference or None,
+                payment_screenshot=saved_screenshot,
             )
 
             db.session.add(order)
@@ -1516,6 +1835,7 @@ def checkout():
         cart_items=summary["products"],
         form_data={},
         current_user=current_user,
+        payment_settings=payment_settings,
     )
 
 
@@ -1546,6 +1866,7 @@ def orders():
 
 
 @app.route("/order/<int:order_id>")
+@app.route("/order_details/<int:order_id>")
 def order_details(order_id):
     if "user_id" not in session:
         flash("Please login first.", "danger")
@@ -1565,6 +1886,10 @@ def order_details(order_id):
 @app.route("/add_to_cart/<int:product_id>", methods=["GET", "POST"])
 def add_to_cart(product_id):
     product = Product.query.get_or_404(product_id)
+
+    if not product.is_active:
+        flash(f"'{product.name}' is currently unavailable.", "danger")
+        return redirect(request.referrer or url_for("products"))
 
     if product.stock <= 0:
         flash(f"'{product.name}' is currently out of stock.", "danger")
@@ -1651,6 +1976,17 @@ def delete_product(id):
     return redirect(request.referrer or url_for("admin_products"))
 
 
+@app.route("/admin/product/<int:id>/toggle-status", methods=["GET", "POST"])
+@admin_required
+def admin_toggle_product_status(id):
+    product = Product.query.get_or_404(id)
+    product.is_active = not product.is_active
+    db.session.commit()
+    status_label = "Activated" if product.is_active else "Deactivated"
+    flash(f"Product '{product.name}' has been {status_label.lower()} successfully.", "success")
+    return redirect(request.referrer or url_for("admin_products"))
+
+
 @app.route("/admin/product/<int:id>/edit", methods=["GET", "POST"])
 @app.route("/edit_product/<int:id>", methods=["GET", "POST"])
 @admin_required
@@ -1666,6 +2002,10 @@ def edit_product(id):
         description = request.form.get("description", "").strip()
         price_raw = request.form.get("price", "").strip()
         stock_raw = request.form.get("stock", "").strip()
+        source_platform = request.form.get("source_platform", "Meesho").strip() or "Meesho"
+        source_product_url = request.form.get("source_product_url", "").strip()
+        source_price_raw = request.form.get("source_price", "").strip()
+        is_active = request.form.get("is_active") in ("1", "true", "True", "on", True, 1)
 
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
@@ -1677,7 +2017,7 @@ def edit_product(id):
                 flash("Price must be greater than 0.", "danger")
                 return render_template("edit_product.html", product=product, categories=categories)
         except ValueError:
-            flash("Please enter a valid numeric price.", "danger")
+            flash("Please enter a valid numeric selling price.", "danger")
             return render_template("edit_product.html", product=product, categories=categories)
 
         try:
@@ -1689,12 +2029,31 @@ def edit_product(id):
             flash("Please enter a valid numeric stock quantity.", "danger")
             return render_template("edit_product.html", product=product, categories=categories)
 
+        source_price = None
+        if source_price_raw != "":
+            try:
+                source_price = float(source_price_raw)
+                if source_price < 0:
+                    flash("Source price cannot be negative.", "danger")
+                    return render_template("edit_product.html", product=product, categories=categories)
+            except ValueError:
+                flash("Please enter a valid numeric source price.", "danger")
+                return render_template("edit_product.html", product=product, categories=categories)
+
+        if source_product_url and not (source_product_url.startswith("http://") or source_product_url.startswith("https://")):
+            flash("Source product URL must start with http:// or https://", "danger")
+            return render_template("edit_product.html", product=product, categories=categories)
+
         product.name = name
         product.price = price
         product.image = image
         product.category = category
         product.description = description
         product.stock = stock
+        product.source_platform = source_platform
+        product.source_product_url = source_product_url or None
+        product.source_price = source_price
+        product.is_active = is_active
 
         db.session.commit()
         flash(f"Product '{product.name}' updated successfully!", "success")

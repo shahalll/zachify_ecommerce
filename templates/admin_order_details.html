@@ -205,6 +205,109 @@ Order #{{ order.order_number }} Details - Zachify Admin
         <!-- Right Column: Status Management & Financial Summary -->
         <div>
 
+            <!-- Payment & Verification Card -->
+            <div class="admin-info-card" style="border: 1px solid {% if order.payment_status == 'Verification Required' %}rgba(245, 158, 11, 0.4){% elif order.payment_status == 'Paid' %}rgba(16, 185, 129, 0.4){% elif order.payment_status == 'Failed' %}rgba(239, 68, 68, 0.4){% else %}rgba(255, 255, 255, 0.1){% endif %}; background: {% if order.payment_status == 'Verification Required' %}rgba(245, 158, 11, 0.04){% elif order.payment_status == 'Paid' %}rgba(16, 185, 129, 0.04){% else %}rgba(255,255,255,0.02){% endif %};">
+                <div class="admin-info-card-header">
+                    <h3>💳 Payment &amp; Verification</h3>
+                    <span class="status-badge" style="
+                        {% if order.payment_status == 'Verification Required' %}
+                            background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); font-weight: 700;
+                        {% elif order.payment_status == 'Paid' %}
+                            background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); font-weight: 700;
+                        {% elif order.payment_status == 'Failed' %}
+                            background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); font-weight: 700;
+                        {% else %}
+                            background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+                        {% endif %}
+                    ">
+                        {{ order.payment_status or 'Pending' }}
+                    </span>
+                </div>
+
+                <div class="admin-info-list" style="margin-bottom: 16px;">
+                    <div class="admin-info-item">
+                        <span class="admin-info-label">Payment Method</span>
+                        <span class="admin-info-val" style="color: #38bdf8; font-weight: 700;">
+                            {{ order.payment_method or 'Cash on Delivery' }}
+                        </span>
+                    </div>
+
+                    <div class="admin-info-item">
+                        <span class="admin-info-label">Order Total Amount</span>
+                        <span class="admin-info-val" style="color: #34d399; font-weight: 800; font-size: 16px;">
+                            ₹{{ "%.2f"|format(order.total_amount) }}
+                        </span>
+                    </div>
+
+                    <div class="admin-info-item">
+                        <span class="admin-info-label">UPI Transaction ID / UTR</span>
+                        <span class="admin-info-val" style="font-family: monospace; color: #f8fafc; font-weight: 600;">
+                            {{ order.payment_reference or '— Not Provided —' }}
+                        </span>
+                    </div>
+
+                    {% if order.payment_verified_at %}
+                    <div class="admin-info-item">
+                        <span class="admin-info-label">Payment Verified At</span>
+                        <span class="admin-info-val" style="color: #34d399; font-size: 13px;">
+                            {{ order.payment_verified_at.strftime("%d %b %Y, %I:%M %p") }}
+                        </span>
+                    </div>
+                    {% endif %}
+
+                    {% if order.payment_notes %}
+                    <div class="admin-info-item">
+                        <span class="admin-info-label">Verification Notes</span>
+                        <span class="admin-info-val" style="color: #cbd5e1; font-size: 13px;">
+                            {{ order.payment_notes }}
+                        </span>
+                    </div>
+                    {% endif %}
+
+                    <!-- Payment Screenshot Display -->
+                    <div class="admin-info-item" style="flex-direction: column; align-items: flex-start; gap: 8px;">
+                        <span class="admin-info-label">Payment Screenshot</span>
+                        {% if order.payment_screenshot %}
+                            <div style="display: flex; align-items: center; gap: 12px; margin-top: 4px;">
+                                <a href="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" target="_blank" rel="noopener noreferrer" style="display: block; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,0.2); width: 80px; height: 80px; background: #000;">
+                                    <img src="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" alt="Payment Screenshot" style="width: 100%; height: 100%; object-fit: cover;">
+                                </a>
+                                <div>
+                                    <a href="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 6px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
+                                        🔍 View Full Screenshot
+                                    </a>
+                                    <small style="display: block; color: #94a3b8; font-size: 11px; margin-top: 4px;">Click to view customer uploaded proof</small>
+                                </div>
+                            </div>
+                        {% else %}
+                            <span class="admin-info-val" style="color: #64748b; font-size: 13px;">No screenshot uploaded</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Admin Verification Actions -->
+                <div style="padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
+                    <p style="font-size: 12px; color: #fbbf24; margin-bottom: 12px; line-height: 1.4;">
+                        ⚠️ <strong>Verification Notice:</strong> Verify the transaction against your bank statement / UPI app before confirming payment.
+                    </p>
+
+                    <form method="POST" action="{{ url_for('admin_verify_payment', order_id=order.id) }}">
+                        <div style="margin-bottom: 10px;">
+                            <input type="text" name="admin_notes" placeholder="Admin verification notes (optional)..." style="width: 100%; padding: 8px 10px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #ffffff;">
+                        </div>
+
+                        <div style="display: flex; gap: 10px;">
+                            <button type="submit" name="action" value="confirm" class="quick-btn" style="flex: 1; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); justify-content: center; font-weight: 700;">
+                                ✓ Confirm Payment
+                            </button>
+                            <button type="submit" name="action" value="reject" class="quick-btn" style="flex: 1; background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); justify-content: center; font-weight: 700;">
+                                ✕ Reject / Mark Failed
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
             <!-- Order Status Management Card -->
             <div class="admin-info-card">
                 <div class="admin-info-card-header">

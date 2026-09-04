@@ -16,7 +16,7 @@ Checkout - Zachify
     </div>
 
     <div class="checkout-shell">
-        <form class="checkout-form-card" id="checkoutForm" method="post" action="{{ url_for('checkout') }}">
+        <form class="checkout-form-card" id="checkoutForm" method="post" action="{{ url_for('checkout') }}" enctype="multipart/form-data">
             <div class="checkout-section">
                 <div class="checkout-section__head">
                     <h2>Shipping details</h2>
@@ -62,19 +62,102 @@ Checkout - Zachify
                 </div>
 
                 <div class="payment-options">
+                    {% if payment_settings and payment_settings.is_upi_enabled %}
                     <label class="payment-option">
-                        <input type="radio" name="payment_method" value="cod" {% if form_data.get('payment_method', 'cod') == 'cod' %}checked{% endif %}>
+                        <input type="radio" name="payment_method" value="upi" id="paymentMethodUpi" {% if form_data.get('payment_method', 'upi') == 'upi' %}checked{% endif %}>
+                        <span>📱 UPI (Instant &amp; Verified)</span>
+                    </label>
+                    {% endif %}
+
+                    {% if not payment_settings or payment_settings.is_cod_enabled %}
+                    <label class="payment-option">
+                        <input type="radio" name="payment_method" value="cod" id="paymentMethodCod" {% if form_data.get('payment_method', 'upi' if (payment_settings and payment_settings.is_upi_enabled) else 'cod') == 'cod' %}checked{% endif %}>
                         <span>💵 Cash on Delivery</span>
                     </label>
-                    <label class="payment-option">
-                        <input type="radio" name="payment_method" value="upi" {% if form_data.get('payment_method') == 'upi' %}checked{% endif %}>
-                        <span>📱 UPI</span>
-                    </label>
-                    <label class="payment-option">
-                        <input type="radio" name="payment_method" value="card" {% if form_data.get('payment_method') == 'card' %}checked{% endif %}>
-                        <span>💳 Credit / Debit Card</span>
-                    </label>
+                    {% endif %}
                 </div>
+
+                {% if payment_settings and payment_settings.is_upi_enabled %}
+                <!-- UPI Payment Details & QR Code Box -->
+                <div id="upiPaymentDetailsBox" style="margin-top: 20px; padding: 20px; background: rgba(139, 92, 246, 0.06); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 12px; display: {% if form_data.get('payment_method', 'upi') == 'upi' %}block{% else %}none{% endif %};">
+                    
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(139, 92, 246, 0.15);">
+                        <span style="font-size: 15px; font-weight: 700; color: #c4b5fd;">
+                            📱 Pay via UPI
+                        </span>
+                        <div style="font-size: 14px; font-weight: 700; color: #34d399; background: rgba(16, 185, 129, 0.15); padding: 4px 12px; border-radius: 6px;">
+                            Total to Pay: ₹{{ "%.2f"|format(grand_total) }}
+                        </div>
+                    </div>
+
+                    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
+                        
+                        <!-- QR Code Container -->
+                        {% if payment_settings.upi_qr_image %}
+                        <div style="text-align: center; background: #ffffff; padding: 10px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); max-width: 160px; flex-shrink: 0;">
+                            <img src="{{ url_for('static', filename='uploads/qr/' + payment_settings.upi_qr_image) }}" alt="Scan UPI QR Code" style="width: 140px; height: 140px; object-fit: contain; display: block; margin: 0 auto;">
+                            <span style="font-size: 11px; font-weight: 700; color: #1e293b; display: block; margin-top: 6px;">SCAN TO PAY</span>
+                        </div>
+                        {% endif %}
+
+                        <!-- UPI ID & Copy Box -->
+                        <div style="flex: 1; min-width: 240px;">
+                            {% if payment_settings.upi_id %}
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: #e2e8f0; margin-bottom: 6px;">
+                                Store UPI ID:
+                            </label>
+                            <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 12px;">
+                                <input type="text" id="storeUpiId" value="{{ payment_settings.upi_id }}" readonly style="font-family: monospace; font-weight: 700; color: #38bdf8; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); padding: 8px 12px; border-radius: 6px; flex: 1;">
+                                <button type="button" id="copyUpiBtn" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.4); padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">
+                                    📋 Copy
+                                </button>
+                            </div>
+                            {% endif %}
+
+                            <!-- Instructions -->
+                            {% if payment_settings.upi_instructions %}
+                            <div style="font-size: 13px; color: #cbd5e1; background: rgba(255,255,255,0.03); padding: 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); line-height: 1.5; white-space: pre-line; margin-bottom: 15px;">
+                                {{ payment_settings.upi_instructions }}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                    </div>
+
+                    <!-- Payment Verification Uploads -->
+                    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                        
+                        <!-- UTR / Ref ID -->
+                        <div>
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;">
+                                UPI Transaction ID / UTR
+                            </label>
+                            <input type="text" name="payment_reference" placeholder="e.g. 423456789012" value="{{ form_data.get('payment_reference', '') }}" style="width: 100%; padding: 10px 12px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #ffffff;">
+                            <small style="color: #94a3b8; font-size: 11px; margin-top: 3px; display: block;">12-digit transaction ID from GPay, PhonePe, Paytm, etc.</small>
+                        </div>
+
+                        <!-- Payment Screenshot -->
+                        <div>
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;">
+                                Upload Payment Screenshot
+                            </label>
+                            <input type="file" name="payment_screenshot" id="paymentScreenshotInput" accept="image/png, image/jpeg, image/jpg, image/webp" style="width: 100%; padding: 8px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #cbd5e1; font-size: 12px; cursor: pointer;">
+                            <small style="color: #94a3b8; font-size: 11px; margin-top: 3px; display: block;">PNG, JPG, or WebP screenshot confirming payment.</small>
+                        </div>
+
+                    </div>
+
+                    <!-- Screenshot Preview -->
+                    <div id="screenshotPreviewContainer" style="display: none; margin-top: 12px; padding: 10px; background: rgba(0,0,0,0.25); border-radius: 8px; align-items: center; gap: 12px;">
+                        <img id="screenshotPreviewImg" src="" alt="Payment Screenshot Preview" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px; border: 1px solid rgba(255,255,255,0.2);">
+                        <div>
+                            <span style="font-size: 12px; font-weight: 600; color: #34d399;">Screenshot selected</span>
+                            <p style="font-size: 11px; color: #94a3b8; margin: 0;">Our verification team will review this transaction.</p>
+                        </div>
+                    </div>
+
+                </div>
+                {% endif %}
             </div>
 
             <button type="submit" class="place-order-btn" id="placeOrderBtn">
@@ -134,6 +217,57 @@ Checkout - Zachify
 <script>
     const checkoutForm = document.getElementById('checkoutForm');
     const placeOrderBtn = document.getElementById('placeOrderBtn');
+    const upiRadio = document.getElementById('paymentMethodUpi');
+    const codRadio = document.getElementById('paymentMethodCod');
+    const upiBox = document.getElementById('upiPaymentDetailsBox');
+    const copyUpiBtn = document.getElementById('copyUpiBtn');
+    const storeUpiId = document.getElementById('storeUpiId');
+    const screenshotInput = document.getElementById('paymentScreenshotInput');
+    const screenshotPreviewContainer = document.getElementById('screenshotPreviewContainer');
+    const screenshotPreviewImg = document.getElementById('screenshotPreviewImg');
+
+    function toggleUpiDetails() {
+        if (upiRadio && upiRadio.checked) {
+            if (upiBox) upiBox.style.display = 'block';
+        } else {
+            if (upiBox) upiBox.style.display = 'none';
+        }
+    }
+
+    if (upiRadio) upiRadio.addEventListener('change', toggleUpiDetails);
+    if (codRadio) codRadio.addEventListener('change', toggleUpiDetails);
+
+    if (copyUpiBtn && storeUpiId) {
+        copyUpiBtn.addEventListener('click', function() {
+            navigator.clipboard.writeText(storeUpiId.value).then(() => {
+                copyUpiBtn.textContent = '✓ Copied!';
+                setTimeout(() => {
+                    copyUpiBtn.textContent = '📋 Copy';
+                }, 2000);
+            }).catch(() => {
+                storeUpiId.select();
+                document.execCommand('copy');
+                copyUpiBtn.textContent = '✓ Copied!';
+                setTimeout(() => {
+                    copyUpiBtn.textContent = '📋 Copy';
+                }, 2000);
+            });
+        });
+    }
+
+    if (screenshotInput) {
+        screenshotInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    if (screenshotPreviewImg) screenshotPreviewImg.src = evt.target.result;
+                    if (screenshotPreviewContainer) screenshotPreviewContainer.style.display = 'flex';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    }
 
     if (checkoutForm && placeOrderBtn) {
         checkoutForm.addEventListener('submit', function(e) {

@@ -35,6 +35,18 @@ Admin Products - Zachify
         </div>
 
         <div class="dashboard-card">
+            <div class="card-icon">🟢</div>
+            <h2>{{ active_count }}</h2>
+            <p>Active on Store</p>
+        </div>
+
+        <div class="dashboard-card">
+            <div class="card-icon">⚪</div>
+            <h2>{{ inactive_count }}</h2>
+            <p>Inactive / Disabled</p>
+        </div>
+
+        <div class="dashboard-card">
             <div class="card-icon">✅</div>
             <h2>{{ in_stock_count }}</h2>
             <p>In Stock</p>
@@ -43,11 +55,11 @@ Admin Products - Zachify
         <div class="dashboard-card">
             <div class="card-icon">⚠️</div>
             <h2>{{ low_stock_count }}</h2>
-            <p>Low Stock (&le; 3)</p>
+            <p>Low Stock</p>
         </div>
 
         <div class="dashboard-card">
-            <div class="card-icon">🚫</div>
+            <div class="card-icon">❌</div>
             <h2>{{ out_of_stock_count }}</h2>
             <p>Out of Stock</p>
         </div>
@@ -77,7 +89,13 @@ Admin Products - Zachify
         </div>
 
         <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-            <select id="categoryFilter" class="inventory-search" style="width: 180px; cursor: pointer;">
+            <select id="statusFilter" class="inventory-search" style="width: 150px; cursor: pointer;">
+                <option value="">All Status</option>
+                <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active Only</option>
+                <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Inactive Only</option>
+            </select>
+
+            <select id="categoryFilter" class="inventory-search" style="width: 170px; cursor: pointer;">
                 <option value="">All Categories</option>
                 {% for cat in categories %}
                 <option value="{{ cat|lower }}" {% if selected_category and selected_category|lower == cat|lower %}selected{% endif %}>
@@ -89,7 +107,7 @@ Admin Products - Zachify
             <input
                 type="text"
                 id="productSearchInput"
-                placeholder="Search by name, ID or category..."
+                placeholder="Search name, source, ID..."
                 class="inventory-search"
                 value="{{ search_query or '' }}"
             >
@@ -101,19 +119,21 @@ Admin Products - Zachify
         <table class="product-table" id="productsTable">
             <thead>
                 <tr>
-                    <th style="width: 70px;">Image</th>
-                    <th style="width: 60px;">ID</th>
-                    <th>Product Name</th>
-                    <th>Category</th>
-                    <th>Price</th>
+                    <th style="width: 60px;">Image</th>
+                    <th style="width: 50px;">ID</th>
+                    <th>Product</th>
+                    <th>Selling Price</th>
+                    <th>Source Price</th>
+                    <th>Est. Profit</th>
                     <th>Stock</th>
-                    <th style="width: 100px;">Edit</th>
-                    <th style="width: 100px;">Delete</th>
+                    <th style="width: 120px;">Status</th>
+                    <th style="width: 80px;">Edit</th>
+                    <th style="width: 80px;">Delete</th>
                 </tr>
             </thead>
             <tbody>
                 {% for product in products %}
-                <tr class="product-row" data-name="{{ product.name|lower }}" data-category="{{ product.category|lower }}" data-id="{{ product.id }}">
+                <tr class="product-row" data-name="{{ product.name|lower }}" data-category="{{ product.category|lower }}" data-id="{{ product.id }}" data-status="{{ 'active' if product.is_active else 'inactive' }}" data-source="{{ (product.source_platform or '')|lower }}">
                     <td>
                         <div class="admin-product-thumb">
                             {% if product.image.startswith('http://') or product.image.startswith('https://') %}
@@ -127,48 +147,85 @@ Admin Products - Zachify
                     </td>
                     <td style="color: #a78bfa; font-weight: 600;">#{{ product.id }}</td>
                     <td style="text-align: left; font-weight: 600; color: #ffffff;">
-                        <div>{{ product.name }}</div>
-                        <small style="color: #94a3b8; font-weight: 400; display: block; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                            {{ product.description }}
-                        </small>
+                        <div style="font-size: 15px;">{{ product.name }}</div>
+                        <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
+                            <span class="category-pill" style="font-size: 11px; padding: 2px 8px;">
+                                {{ product.category }}
+                            </span>
+                            {% if product.source_product_url %}
+                                <a href="{{ product.source_product_url }}" target="_blank" rel="noopener noreferrer" style="color: #38bdf8; font-size: 11px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;">
+                                    🔗 Source Listing ↗
+                                </a>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td style="color: #38bdf8; font-weight: 700; font-size: 15px;">
+                        ₹{{ "%.2f"|format(product.price) }}
+                    </td>
+                    <td style="color: #e2e8f0; font-size: 14px;">
+                        {% if product.source_price is not none %}
+                            <div style="font-weight: 600;">₹{{ "%.2f"|format(product.source_price) }}</div>
+                            <small style="color: #94a3b8; font-size: 11px;">{{ product.source_platform or 'Meesho' }}</small>
+                        {% else %}
+                            <span style="color: #64748b;">—</span>
+                        {% endif %}
                     </td>
                     <td>
-                        <span class="category-pill">
-                            {{ product.category }}
-                        </span>
-                    </td>
-                    <td style="color: #38bdf8; font-weight: 700;">
-                        ₹{{ "%.2f"|format(product.price) }}
+                        {% if product.estimated_profit is not none %}
+                            <div style="font-weight: 700; color: {% if product.estimated_profit >= 0 %}#34d399{% else %}#f87171{% endif %}; font-size: 14px;">
+                                {{ "+" if product.estimated_profit >= 0 else "" }}₹{{ "%.2f"|format(product.estimated_profit) }}
+                            </div>
+                            {% if product.profit_margin is not none %}
+                                <span style="font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: {% if product.profit_margin >= 0 %}rgba(16, 185, 129, 0.15){% else %}rgba(239, 68, 68, 0.15){% endif %}; color: {% if product.profit_margin >= 0 %}#6ee7b7{% else %}#fca5a5{% endif %}; display: inline-block; margin-top: 2px;">
+                                    {{ "%.1f"|format(product.profit_margin) }}% margin
+                                </span>
+                            {% endif %}
+                        {% else %}
+                            <span style="color: #64748b;">—</span>
+                        {% endif %}
                     </td>
                     <td>
                         {% if product.stock > 3 %}
                             <span class="stock-badge in-stock">
-                                ● In Stock ({{ product.stock }})
+                                {{ product.stock }}
                             </span>
                         {% elif product.stock > 0 %}
                             <span class="stock-badge low-stock">
-                                ⚠ Low Stock ({{ product.stock }})
+                                {{ product.stock }} (Low)
                             </span>
                         {% else %}
                             <span class="stock-badge out-of-stock">
-                                ✕ Out of Stock (0)
+                                Out of stock
                             </span>
                         {% endif %}
                     </td>
                     <td>
-                        <a href="{{ url_for('edit_product', id=product.id) }}" class="edit-btn">
+                        <form method="POST" action="{{ url_for('admin_toggle_product_status', id=product.id) }}" style="display: inline; margin: 0; padding: 0; background: none; border: none; box-shadow: none;">
+                            {% if product.is_active %}
+                                <button type="submit" title="Click to Deactivate" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 20px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
+                                    🟢 Active
+                                </button>
+                            {% else %}
+                                <button type="submit" title="Click to Activate" style="background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 20px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
+                                    ⚪ Inactive
+                                </button>
+                            {% endif %}
+                        </form>
+                    </td>
+                    <td>
+                        <a href="{{ url_for('edit_product', id=product.id) }}" class="edit-btn" style="padding: 6px 12px; font-size: 13px;">
                             ✏️ Edit
                         </a>
                     </td>
                     <td>
-                        <button type="button" class="delete-btn" onclick="openDeleteModal({{ product.id }}, '{{ product.name|replace("'", "\\'") }}')">
+                        <button type="button" class="delete-btn" style="padding: 6px 12px; font-size: 13px;" onclick="openDeleteModal({{ product.id }}, '{{ product.name|replace("'", "\\'") }}')">
                             🗑️ Delete
                         </button>
                     </td>
                 </tr>
                 {% else %}
                 <tr id="emptyTableRow">
-                    <td colspan="8" style="text-align: center; color: #94a3b8; padding: 40px;">
+                    <td colspan="10" style="text-align: center; color: #94a3b8; padding: 40px;">
                         <div style="font-size: 36px; margin-bottom: 12px;">📦</div>
                         <p style="font-size: 16px; font-weight: 600; color: #ffffff;">No products in the catalog yet.</p>
                         <a href="{{ url_for('admin_add_product') }}" class="add-product-btn" style="margin-top: 15px; display: inline-flex;">
@@ -178,7 +235,7 @@ Admin Products - Zachify
                 </tr>
                 {% endfor %}
                 <tr id="noFilterMatchRow" style="display: none;">
-                    <td colspan="8" style="text-align: center; color: #94a3b8; padding: 35px;">
+                    <td colspan="10" style="text-align: center; color: #94a3b8; padding: 35px;">
                         <div style="font-size: 32px; margin-bottom: 10px;">🔍</div>
                         <p style="font-size: 15px; color: #cbd5e1;">No products found matching your search query.</p>
                     </td>
@@ -215,26 +272,31 @@ Admin Products - Zachify
 </div>
 
 <script>
-    // Live Search & Category Filtering
+    // Live Search, Status & Category Filtering
     const searchInput = document.getElementById('productSearchInput');
     const categoryFilter = document.getElementById('categoryFilter');
+    const statusFilter = document.getElementById('statusFilter');
     const rows = document.querySelectorAll('.product-row');
     const noMatchRow = document.getElementById('noFilterMatchRow');
 
     function filterTable() {
         const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
         const selectedCat = categoryFilter ? categoryFilter.value.trim().toLowerCase() : '';
+        const selectedStatus = statusFilter ? statusFilter.value.trim().toLowerCase() : '';
         let visibleCount = 0;
 
         rows.forEach(row => {
             const name = row.getAttribute('data-name') || '';
             const category = row.getAttribute('data-category') || '';
             const id = row.getAttribute('data-id') || '';
+            const status = row.getAttribute('data-status') || '';
+            const source = row.getAttribute('data-source') || '';
 
-            const matchesQuery = !query || name.includes(query) || category.includes(query) || id.includes(query);
+            const matchesQuery = !query || name.includes(query) || category.includes(query) || id.includes(query) || source.includes(query);
             const matchesCat = !selectedCat || category === selectedCat;
+            const matchesStatus = !selectedStatus || status === selectedStatus;
 
-            if (matchesQuery && matchesCat) {
+            if (matchesQuery && matchesCat && matchesStatus) {
                 row.style.display = '';
                 visibleCount++;
             } else {
@@ -247,12 +309,9 @@ Admin Products - Zachify
         }
     }
 
-    if (searchInput) {
-        searchInput.addEventListener('input', filterTable);
-    }
-    if (categoryFilter) {
-        categoryFilter.addEventListener('change', filterTable);
-    }
+    if (searchInput) searchInput.addEventListener('input', filterTable);
+    if (categoryFilter) categoryFilter.addEventListener('change', filterTable);
+    if (statusFilter) statusFilter.addEventListener('change', filterTable);
 
     // Modal Handling
     const deleteModal = document.getElementById('deleteModalOverlay');

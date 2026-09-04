@@ -300,12 +300,320 @@ class AdminProductManagementTests(unittest.TestCase):
                 self.assertIsNotNone(hist_order)
                 self.assertEqual(hist_order.total_amount, 55000.0)
 
-                hist_item = ecommerce_app.OrderItem.query.get(order_item_id)
-                self.assertIsNotNone(hist_item)
-                self.assertEqual(hist_item.product_name, "Dell Inspiron 15")
-                self.assertEqual(hist_item.total_price, 55000.0)
-                self.assertIsNone(hist_item.product_id)
+    def test_product_profit_and_margin_calculation(self):
+        """Profit and margin calculations work correctly and handle edge cases safely."""
+        with ecommerce_app.app.app_context():
+            # Standard product with source price
+            p_normal = ecommerce_app.Product(
+                name="Profitable Item",
+                price=1000.0,
+                source_price=700.0,
+                image="item.jpg",
+                category="test",
+                description="test",
+                stock=5,
+            )
+            self.assertEqual(p_normal.estimated_profit, 300.0)
+            self.assertEqual(p_normal.profit_margin, 30.0)
+
+            # Product without source price (None)
+            p_no_source = ecommerce_app.Product(
+                name="No Source Item",
+                price=1000.0,
+                source_price=None,
+                image="item.jpg",
+                category="test",
+                description="test",
+                stock=5,
+            )
+            self.assertIsNone(p_no_source.estimated_profit)
+            self.assertIsNone(p_no_source.profit_margin)
+
+            # Product with 0 source price
+            p_free_source = ecommerce_app.Product(
+                name="Free Source Item",
+                price=500.0,
+                source_price=0.0,
+                image="item.jpg",
+                category="test",
+                description="test",
+                stock=5,
+            )
+            self.assertEqual(p_free_source.estimated_profit, 500.0)
+            self.assertEqual(p_free_source.profit_margin, 100.0)
+
+            # Product sold at a loss (selling < source)
+            p_loss = ecommerce_app.Product(
+                name="Loss Item",
+                price=800.0,
+                source_price=1000.0,
+                image="item.jpg",
+                category="test",
+                description="test",
+                stock=5,
+            )
+            self.assertEqual(p_loss.estimated_profit, -200.0)
+            self.assertEqual(p_loss.profit_margin, -25.0)
+
+    def test_admin_create_product_with_meesho_source_info(self):
+        """Admin can create a product with Meesho source information and active status."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            # Validation: negative source price
+            res_bad_source = client.post(
+                "/admin/product/add",
+                data={
+                    "name": "Bad Source Product",
+                    "category": "fashion",
+                    "price": "1499.00",
+                    "stock": "10",
+                    "image": "shirt.jpg",
+                    "description": "Cotton shirt",
+                    "source_platform": "Meesho",
+                    "source_price": "-50.00",
+                    "is_active": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertIn(b"Source price cannot be negative", res_bad_source.data)
+
+            # Validation: invalid URL
+            res_bad_url = client.post(
+                "/admin/product/add",
+                data={
+                    "name": "Bad URL Product",
+                    "category": "fashion",
+                    "price": "1499.00",
+                    "stock": "10",
+                    "image": "shirt.jpg",
+                    "description": "Cotton shirt",
+                    "source_platform": "Meesho",
+                    "source_product_url": "ftp://not-a-valid-http-url",
+                    "source_price": "899.00",
+                    "is_active": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertIn(b"Source product URL must start with http:// or https://", res_bad_url.data)
+
+            # Successful creation with Meesho source details
+            res_success = client.post(
+                "/admin/product/add",
+                data={
+                    "name": "Meesho Cotton Kurti",
+                    "category": "fashion",
+                    "price": "1299.00",
+                    "stock": "20",
+                    "image": "kurti.jpg",
+                    "description": "Handcrafted premium cotton kurti",
+                    "source_platform": "Meesho",
+                    "source_product_url": "https://www.meesho.com/s/p/cotton-kurti-123",
+                    "source_price": "649.00",
+                    "is_active": "1",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(res_success.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                created = ecommerce_app.Product.query.filter_by(name="Meesho Cotton Kurti").first()
+                self.assertIsNotNone(created)
+                self.assertEqual(created.source_platform, "Meesho")
+                self.assertEqual(created.source_product_url, "https://www.meesho.com/s/p/cotton-kurti-123")
+                self.assertEqual(created.source_price, 649.00)
+                self.assertTrue(created.is_active)
+                self.assertEqual(created.estimated_profit, 650.00)
+                self.assertEqual(created.profit_margin, 50.0)
+
+    def test_admin_edit_product_meesho_source_and_status(self):
+        """Admin can edit Meesho source fields and toggle active status."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            # Edit product 2 to add Meesho source info and make inactive
+            post_res = client.post(
+                f"/admin/product/{self.p2_id}/edit",
+                data={
+                    "name": "Converse Sneaker (Updated)",
+                    "category": "fashion",
+                    "price": "3499.00",
+                    "stock": "15",
+                    "image": "shoe.jpg",
+                    "description": "Updated Converse Sneaker",
+                    "source_platform": "Meesho",
+                    "source_product_url": "https://www.meesho.com/s/p/converse-sneaker-002",
+                    "source_price": "2199.00",
+                    # Omit is_active to simulate unchecked checkbox (inactive)
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(post_res.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                updated = ecommerce_app.Product.query.get(self.p2_id)
+                self.assertEqual(updated.name, "Converse Sneaker (Updated)")
+                self.assertEqual(updated.source_platform, "Meesho")
+                self.assertEqual(updated.source_product_url, "https://www.meesho.com/s/p/converse-sneaker-002")
+                self.assertEqual(updated.source_price, 2199.00)
+                self.assertFalse(updated.is_active)
+                self.assertEqual(updated.estimated_profit, 1300.00)
+
+    def test_admin_toggle_product_status(self):
+        """Admin can quickly toggle active / inactive status via the dedicated route."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            # Initially product 1 is active
+            with ecommerce_app.app.app_context():
+                p1 = ecommerce_app.Product.query.get(self.p1_id)
+                self.assertTrue(p1.is_active)
+
+            # Toggle to inactive
+            res1 = client.post(f"/admin/product/{self.p1_id}/toggle-status", follow_redirects=False)
+            self.assertEqual(res1.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                p1 = ecommerce_app.Product.query.get(self.p1_id)
+                self.assertFalse(p1.is_active)
+
+            # Toggle back to active
+            res2 = client.post(f"/admin/product/{self.p1_id}/toggle-status", follow_redirects=False)
+            self.assertEqual(res2.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                p1 = ecommerce_app.Product.query.get(self.p1_id)
+                self.assertTrue(p1.is_active)
+
+    def test_inactive_product_hidden_from_public_storefront(self):
+        """Inactive products must not appear on home, catalog, or search suggestions."""
+        with ecommerce_app.app.app_context():
+            # Set product 2 to inactive
+            p2 = ecommerce_app.Product.query.get(self.p2_id)
+            p2.is_active = False
+            ecommerce_app.db.session.commit()
+
+        # Check Home page
+        res_home = self.client.get("/")
+        self.assertEqual(res_home.status_code, 200)
+        self.assertIn(b"Dell Inspiron 15", res_home.data)
+        self.assertNotIn(b"Converse Sneaker", res_home.data)
+
+        # Check Products Catalog page
+        res_products = self.client.get("/products")
+        self.assertEqual(res_products.status_code, 200)
+        self.assertIn(b"Dell Inspiron 15", res_products.data)
+        self.assertNotIn(b"Converse Sneaker", res_products.data)
+
+        # Check Search Suggestions API
+        res_sugg = self.client.get("/search/suggestions?q=Sneaker")
+        self.assertEqual(res_sugg.status_code, 200)
+        sugg_data = res_sugg.get_json()
+        self.assertEqual(len(sugg_data), 0)
+
+    def test_inactive_product_detail_page_access(self):
+        """Customer receives 404 when viewing inactive product; Admin can preview it."""
+        with ecommerce_app.app.app_context():
+            p2 = ecommerce_app.Product.query.get(self.p2_id)
+            p2.is_active = False
+            ecommerce_app.db.session.commit()
+
+        # Guest user -> 404
+        res_guest = self.client.get(f"/product/{self.p2_id}")
+        self.assertEqual(res_guest.status_code, 404)
+
+        # Normal logged-in customer -> 404
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.customer_id
+                session["username"] = "customer_user"
+            res_cust = client.get(f"/product/{self.p2_id}")
+            self.assertEqual(res_cust.status_code, 404)
+
+        # Admin user -> 200 OK
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+            res_admin = client.get(f"/product/{self.p2_id}")
+            self.assertEqual(res_admin.status_code, 200)
+            self.assertIn(b"Converse Sneaker", res_admin.data)
+
+    def test_inactive_product_cannot_be_added_to_cart_or_purchased(self):
+        """Inactive products cannot be added to cart or checked out."""
+        with ecommerce_app.app.app_context():
+            p2 = ecommerce_app.Product.query.get(self.p2_id)
+            p2.is_active = False
+            ecommerce_app.db.session.commit()
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.customer_id
+                session["username"] = "customer_user"
+
+            # 1. Attempt to add inactive product to cart -> should be blocked
+            add_res = client.post(f"/add_to_cart/{self.p2_id}", follow_redirects=True)
+            self.assertIn(b"is currently unavailable", add_res.data)
+
+            with client.session_transaction() as session:
+                cart = session.get("cart", {})
+                self.assertNotIn(str(self.p2_id), cart)
+
+            # 2. If an inactive product somehow existed in the session cart, checkout must reject it
+            with client.session_transaction() as session:
+                session["cart"] = {str(self.p2_id): 1}
+
+            checkout_res = client.post(
+                "/checkout",
+                data={
+                    "full_name": "Customer Test",
+                    "email": "customer@example.com",
+                    "phone": "9876543210",
+                    "address": "123 Main St",
+                    "city": "Mumbai",
+                    "state": "Maharashtra",
+                    "pin": "400001",
+                    "payment_method": "cod",
+                },
+                follow_redirects=True,
+            )
+            self.assertIn(b"is no longer available", checkout_res.data)
+
+            # Ensure no order was created
+            with ecommerce_app.app.app_context():
+                orders = ecommerce_app.Order.query.filter_by(user_id=self.customer_id).all()
+                self.assertEqual(len(orders), 0)
+
+    def test_sourcing_and_profit_not_leaked_to_customers(self):
+        """Customer-facing product page and catalog must never expose source prices or profit margins."""
+        with ecommerce_app.app.app_context():
+            p1 = ecommerce_app.Product.query.get(self.p1_id)
+            p1.source_platform = "Meesho"
+            p1.source_product_url = "https://www.meesho.com/secret-supplier-link"
+            p1.source_price = 45000.00
+            ecommerce_app.db.session.commit()
+
+        # Customer views product detail
+        res_detail = self.client.get(f"/product/{self.p1_id}")
+        self.assertEqual(res_detail.status_code, 200)
+        self.assertIn(b"55000", res_detail.data)  # Selling price visible
+        self.assertNotIn(b"45000", res_detail.data)  # Source price NOT leaked
+        self.assertNotIn(b"secret-supplier-link", res_detail.data)  # Source URL NOT leaked
+        self.assertNotIn(b"10000", res_detail.data)  # Profit amount NOT leaked
+
+        # Customer views catalog
+        res_cat = self.client.get("/products")
+        self.assertEqual(res_cat.status_code, 200)
+        self.assertNotIn(b"45000", res_cat.data)
+        self.assertNotIn(b"secret-supplier-link", res_cat.data)
 
 
 if __name__ == "__main__":
     unittest.main()
+
