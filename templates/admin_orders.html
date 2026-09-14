@@ -25,18 +25,26 @@ Customer Orders - Zachify Admin
     </div>
 
     <!-- Summary Metrics -->
-    <div class="dashboard-cards">
+    <div class="dashboard-cards" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
         <div class="dashboard-card">
             <div class="card-icon">🧾</div>
             <h2>{{ orders|length }}</h2>
             <p>Total Orders</p>
         </div>
 
+        <a href="{{ url_for('admin_orders', fulfillment_status='ready_to_fulfill') }}" style="text-decoration: none; color: inherit;">
+            <div class="dashboard-card" style="border: 1px solid {% if ready_to_fulfill_count > 0 %}rgba(249, 115, 22, 0.6){% else %}rgba(255,255,255,0.08){% endif %}; background: {% if ready_to_fulfill_count > 0 %}rgba(249, 115, 22, 0.1){% else %}rgba(255,255,255,0.02){% endif %};">
+                <div class="card-icon">🟠</div>
+                <h2 style="color: {% if ready_to_fulfill_count > 0 %}#fb923c{% else %}#ffffff{% endif %};">{{ ready_to_fulfill_count }}</h2>
+                <p style="color: {% if ready_to_fulfill_count > 0 %}#fdba74{% else %}#94a3b8{% endif %}; font-weight: 600;">Ready to Fulfill</p>
+            </div>
+        </a>
+
         <a href="{{ url_for('admin_orders', payment_status='Verification Required') }}" style="text-decoration: none; color: inherit;">
             <div class="dashboard-card" style="border: 1px solid {% if verification_required_count > 0 %}rgba(245, 158, 11, 0.5){% else %}rgba(255,255,255,0.08){% endif %}; background: {% if verification_required_count > 0 %}rgba(245, 158, 11, 0.08){% else %}rgba(255,255,255,0.02){% endif %};">
                 <div class="card-icon">⏳</div>
                 <h2 style="color: {% if verification_required_count > 0 %}#fbbf24{% else %}#ffffff{% endif %};">{{ verification_required_count }}</h2>
-                <p style="color: {% if verification_required_count > 0 %}#fde68a{% else %}#94a3b8{% endif %};">Payment Verification Required</p>
+                <p style="color: {% if verification_required_count > 0 %}#fde68a{% else %}#94a3b8{% endif %};">Payment Verification</p>
             </div>
         </a>
 
@@ -80,6 +88,17 @@ Customer Orders - Zachify Admin
         </div>
 
         <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <select id="fulfillmentStatusFilter" class="inventory-search" style="width: 190px; cursor: pointer;">
+                <option value="">All Fulfillment</option>
+                <option value="ready_to_fulfill" {% if fulfillment_status_filter|lower == 'ready_to_fulfill' %}selected{% endif %}>🟠 Ready to Fulfill</option>
+                <option value="not ordered" {% if fulfillment_status_filter|lower == 'not ordered' %}selected{% endif %}>Not Ordered</option>
+                <option value="ordered on meesho" {% if fulfillment_status_filter|lower == 'ordered on meesho' %}selected{% endif %}>Ordered on Meesho</option>
+                <option value="shipped" {% if fulfillment_status_filter|lower == 'shipped' %}selected{% endif %}>Shipped</option>
+                <option value="out for delivery" {% if fulfillment_status_filter|lower == 'out for delivery' %}selected{% endif %}>Out for Delivery</option>
+                <option value="delivered" {% if fulfillment_status_filter|lower == 'delivered' %}selected{% endif %}>Delivered</option>
+                <option value="cancelled" {% if fulfillment_status_filter|lower == 'cancelled' %}selected{% endif %}>Cancelled</option>
+            </select>
+
             <select id="paymentStatusFilter" class="inventory-search" style="width: 180px; cursor: pointer;">
                 <option value="">All Payment Status</option>
                 <option value="verification required" {% if payment_status_filter|lower == 'verification required' %}selected{% endif %}>Verification Required</option>
@@ -106,14 +125,15 @@ Customer Orders - Zachify Admin
                     <th>Customer</th>
                     <th>Total</th>
                     <th>Payment Status</th>
+                    <th>Fulfillment</th>
                     <th>Order Status</th>
                     <th>Date</th>
-                    <th style="width: 140px;">Action</th>
+                    <th style="width: 130px;">Action</th>
                 </tr>
             </thead>
             <tbody>
                 {% for order in orders %}
-                <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}" data-payment="{{ (order.payment_status or 'pending')|lower }}">
+                <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}" data-payment="{{ (order.payment_status or 'pending')|lower }}" data-fulfillment="{{ 'ready_to_fulfill ' if order.is_ready_to_fulfill else '' }}{{ order.effective_fulfillment_status|lower }}">
                     <td>
                         <strong style="color: #a78bfa; font-family: monospace; font-size: 15px;">
                             {{ order.order_number }}
@@ -158,6 +178,38 @@ Customer Orders - Zachify Admin
                     </td>
 
                     <td>
+                        {% if order.is_ready_to_fulfill %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.45);">
+                                🟠 Ready to Fulfill
+                            </span>
+                        {% elif order.effective_fulfillment_status == 'Ordered on Meesho' %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);">
+                                📦 Ordered on Meesho
+                            </span>
+                        {% elif order.effective_fulfillment_status == 'Shipped' %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);">
+                                🚚 Shipped
+                            </span>
+                        {% elif order.effective_fulfillment_status == 'Out for Delivery' %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.35);">
+                                🛵 Out for Delivery
+                            </span>
+                        {% elif order.effective_fulfillment_status == 'Delivered' %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">
+                                ✅ Delivered
+                            </span>
+                        {% elif order.effective_fulfillment_status == 'Cancelled' %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35);">
+                                ✕ Cancelled
+                            </span>
+                        {% else %}
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25);">
+                                ⚪ {{ order.effective_fulfillment_status }}
+                            </span>
+                        {% endif %}
+                    </td>
+
+                    <td>
                         <span class="status-badge {{ order.status|lower }}">
                             {{ order.status }}
                         </span>
@@ -175,7 +227,7 @@ Customer Orders - Zachify Admin
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="7" style="text-align: center; color: #94a3b8; padding: 40px;">
+                    <td colspan="8" style="text-align: center; color: #94a3b8; padding: 40px;">
                         <div style="font-size: 36px; margin-bottom: 10px;">🧾</div>
                         <p style="font-size: 16px; font-weight: 600; color: #ffffff;">No customer orders placed yet.</p>
                     </td>
@@ -190,25 +242,30 @@ Customer Orders - Zachify Admin
 <script>
     const searchInput = document.getElementById('orderSearchInput');
     const paymentStatusFilter = document.getElementById('paymentStatusFilter');
+    const fulfillmentStatusFilter = document.getElementById('fulfillmentStatusFilter');
     const rows = document.querySelectorAll('.order-row');
 
     function filterOrders() {
         const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
         const selectedPayment = paymentStatusFilter ? paymentStatusFilter.value.trim().toLowerCase() : '';
+        const selectedFulfillment = fulfillmentStatusFilter ? fulfillmentStatusFilter.value.trim().toLowerCase() : '';
 
         rows.forEach(row => {
             const searchData = row.getAttribute('data-search') || '';
             const paymentData = row.getAttribute('data-payment') || '';
+            const fulfillmentData = row.getAttribute('data-fulfillment') || '';
 
             const matchSearch = !query || searchData.includes(query);
             const matchPayment = !selectedPayment || paymentData.includes(selectedPayment);
+            const matchFulfillment = !selectedFulfillment || fulfillmentData.includes(selectedFulfillment);
 
-            row.style.display = (matchSearch && matchPayment) ? '' : 'none';
+            row.style.display = (matchSearch && matchPayment && matchFulfillment) ? '' : 'none';
         });
     }
 
     if (searchInput) searchInput.addEventListener('input', filterOrders);
     if (paymentStatusFilter) paymentStatusFilter.addEventListener('change', filterOrders);
+    if (fulfillmentStatusFilter) fulfillmentStatusFilter.addEventListener('change', filterOrders);
 </script>
 
 {% endblock %}

@@ -5,84 +5,325 @@ My Orders - Zachify
 {% endblock %}
 
 {% block content %}
-<div class="orders-page">
+<div class="orders-page my-orders-shell">
 
-    <div class="orders-header">
-        <div>
-            <p class="section-eyebrow">PURCHASE HISTORY</p>
-            <h1>📦 My Orders</h1>
-            <p>Track, manage, and review all your purchases from Zachify.</p>
+    <!-- Page Header -->
+    <header class="my-orders-header">
+        <div class="header-text-group">
+            <span class="eyebrow-pill">PURCHASE HISTORY</span>
+            <h1 class="orders-title">My Orders</h1>
+            <p class="orders-subtitle">Track and manage your purchases</p>
         </div>
-        <a href="{{ url_for('products') }}" class="ghost-btn">Continue Shopping</a>
+        <div class="header-action-group">
+            <a href="{{ url_for('products') }}" class="continue-shopping-btn">
+                <span>← Continue Shopping</span>
+            </a>
+        </div>
+    </header>
+
+    {% if all_orders and all_orders|length > 0 %}
+    <!-- Summary Section (Compact Metric Cards) -->
+    <section class="orders-summary-section" aria-label="Order statistics summary">
+        <div class="summary-cards-grid">
+            <div class="summary-card">
+                <div class="summary-card-inner">
+                    <div class="summary-info">
+                        <span class="summary-label">Total Orders</span>
+                        <span class="summary-value" id="summaryTotalOrders">{{ total_orders_count }}</span>
+                    </div>
+                    <div class="summary-icon total-icon" aria-hidden="true">📦</div>
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <div class="summary-card-inner">
+                    <div class="summary-info">
+                        <span class="summary-label">Processing</span>
+                        <span class="summary-value highlight-processing" id="summaryProcessingOrders">{{ processing_count }}</span>
+                    </div>
+                    <div class="summary-icon processing-icon" aria-hidden="true">⚡</div>
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <div class="summary-card-inner">
+                    <div class="summary-info">
+                        <span class="summary-label">Delivered</span>
+                        <span class="summary-value highlight-delivered" id="summaryDeliveredOrders">{{ delivered_count }}</span>
+                    </div>
+                    <div class="summary-icon delivered-icon" aria-hidden="true">✓</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Search & Filter Controls -->
+    <section class="orders-controls-section" aria-label="Order filtering and search">
+        <div class="orders-controls-header">
+            <h2 class="controls-title">ORDER HISTORY</h2>
+            <span class="orders-count-indicator" id="ordersCountIndicator">
+                Showing {{ orders|length }} of {{ total_orders_count }} {{ 'order' if total_orders_count == 1 else 'orders' }}
+            </span>
+        </div>
+
+        <form class="orders-filter-form" id="ordersFilterForm" method="GET" action="{{ url_for('orders') }}">
+            <div class="search-input-box">
+                <span class="search-icon" aria-hidden="true">🔍</span>
+                <input 
+                    type="text" 
+                    id="orderSearchInput" 
+                    name="q" 
+                    class="order-search-input" 
+                    placeholder="Search orders..." 
+                    value="{{ search_q or '' }}"
+                    autocomplete="off"
+                    aria-label="Search orders"
+                >
+                {% if search_q %}
+                <a href="{{ url_for('orders', status=status_filter) if status_filter else url_for('orders') }}" class="search-clear-link" title="Clear search">✕</a>
+                {% endif %}
+            </div>
+
+            <div class="status-filter-box">
+                <label for="orderStatusSelect" class="visually-hidden">Filter by status</label>
+                <div class="custom-select-wrap">
+                    <select id="orderStatusSelect" name="status" class="order-status-select" aria-label="Filter orders by status">
+                        <option value="" {% if not status_filter or status_filter|lower == 'all' %}selected{% endif %}>Status ▼</option>
+                        <option value="All" {% if status_filter|lower == 'all' %}selected{% endif %}>All Orders</option>
+                        <option value="Processing" {% if status_filter|lower == 'processing' %}selected{% endif %}>Processing</option>
+                        <option value="Shipped" {% if status_filter|lower == 'shipped' %}selected{% endif %}>Shipped</option>
+                        <option value="Delivered" {% if status_filter|lower == 'delivered' %}selected{% endif %}>Delivered</option>
+                        <option value="Cancelled" {% if status_filter|lower == 'cancelled' %}selected{% endif %}>Cancelled</option>
+                    </select>
+                </div>
+                <noscript>
+                    <button type="submit" class="filter-apply-btn">Apply</button>
+                </noscript>
+            </div>
+            
+            {% if search_q or (status_filter and status_filter|lower != 'all') %}
+            <a href="{{ url_for('orders') }}" class="reset-filters-btn">
+                <span>Clear Filters</span>
+            </a>
+            {% endif %}
+        </form>
+    </section>
+
+    <!-- Orders Table Section -->
+    {% if orders and orders|length > 0 %}
+    <div class="orders-table-wrapper" role="region" aria-label="Orders History Table" tabindex="0">
+        <table class="orders-table" id="customerOrdersTable">
+            <thead>
+                <tr>
+                    <th scope="col" class="th-order">Order #</th>
+                    <th scope="col" class="th-date">Date</th>
+                    <th scope="col" class="th-items">Products</th>
+                    <th scope="col" class="th-total">Total</th>
+                    <th scope="col" class="th-payment">Payment</th>
+                    <th scope="col" class="th-status">Order Status</th>
+                    <th scope="col" class="th-action text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody id="ordersTableBody">
+                {% for order in orders %}
+                <tr 
+                    class="cust-order-row" 
+                    data-order-number="{{ order.order_number|lower }}" 
+                    data-status="{{ order.status|lower }}"
+                    data-items="{{ order.items|map(attribute='product_name')|join(' ')|lower }}"
+                >
+                    <!-- Order Number -->
+                    <td class="td-order" data-label="Order #">
+                        <span class="order-num-pill">{{ order.order_number }}</span>
+                    </td>
+
+                    <!-- Date -->
+                    <td class="td-date" data-label="Date">
+                        <time datetime="{{ order.created_at.isoformat() }}" class="order-date-text">
+                            {{ order.created_at.strftime("%d %b %Y") }}
+                        </time>
+                    </td>
+
+                    <!-- Products / Items preview -->
+                    <td class="td-items" data-label="Products">
+                        {% set first_item = order.items[0] if order.items|length > 0 else None %}
+                        {% if first_item %}
+                        <div class="table-product-preview">
+                            <div class="table-thumb-wrap">
+                                {% if first_item.product_image.startswith('http://') or first_item.product_image.startswith('https://') %}
+                                    <img src="{{ first_item.product_image }}" alt="{{ first_item.product_name }}" loading="lazy">
+                                {% else %}
+                                    <img src="{{ url_for('static', filename='images/' + first_item.product_image) }}" alt="{{ first_item.product_name }}" loading="lazy" onerror="this.onerror=null; this.src='/static/images/laptop.jpg';">
+                                {% endif %}
+                            </div>
+                            <div class="table-product-info">
+                                <span class="table-product-title" title="{{ first_item.product_name }}">{{ first_item.product_name }}</span>
+                                <div class="table-product-badges">
+                                    <span class="table-qty-badge">Qty: {{ first_item.quantity }}</span>
+                                    {% if order.items|length > 1 %}
+                                        {% set extra_count = order.items|length - 1 %}
+                                        <span class="table-more-items-badge" title="{{ order.items|length }} items total">
+                                            +{{ extra_count }} more
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        {% else %}
+                        <span class="table-empty-items">📦 Recorded items</span>
+                        {% endif %}
+                    </td>
+
+                    <!-- Total Amount & Payment Method -->
+                    <td class="td-total" data-label="Total">
+                        <div class="table-total-block">
+                            <span class="table-amount">₹{{ "{:,.2f}".format(order.total_amount) }}</span>
+                            <span class="table-method-tag">{{ order.payment_method or 'Cash on Delivery' }}</span>
+                        </div>
+                    </td>
+
+                    <!-- Payment Status Badge -->
+                    <td class="td-payment" data-label="Payment">
+                        <span class="payment-status-pill payment-{{ order.payment_status|lower|replace(' ', '-') }}">
+                            {% if order.payment_status == 'Paid' %}
+                                ✓ Paid
+                            {% elif order.payment_status == 'Verification Required' %}
+                                ⏳ Verification
+                            {% elif order.payment_status == 'Failed' %}
+                                ✕ Failed
+                            {% elif order.payment_status == 'Refunded' %}
+                                ↩ Refunded
+                            {% else %}
+                                {{ order.payment_status or 'Pending' }}
+                            {% endif %}
+                        </span>
+                    </td>
+
+                    <!-- Order Fulfillment Status Badge -->
+                    <td class="td-status" data-label="Order Status">
+                        <span class="order-status-pill status-{{ order.status|lower }}">
+                            <span class="status-indicator-dot" aria-hidden="true"></span>
+                            {{ order.status }}
+                        </span>
+                    </td>
+
+                    <!-- Consistent Action Button -->
+                    <td class="td-action text-right" data-label="Action">
+                        <a href="{{ url_for('order_details', order_id=order.id) }}" class="view-details-action-btn" aria-label="View details for order {{ order.order_number }}">
+                            <span>View Details</span>
+                            <span class="btn-arrow" aria-hidden="true">→</span>
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 
-    {% if orders %}
-    <div class="orders-list-grid">
-        {% for order in orders %}
-        <div class="order-card">
-            <div class="order-top">
-                <div>
-                    <h3 style="color: #f8fafc; font-weight: 700; margin-bottom: 4px;">Order #{{ order.order_number }}</h3>
-                    <p style="color: #94a3b8; font-size: 0.9rem;">
-                        Placed on {{ order.created_at.strftime("%d %b %Y, %I:%M %p") }} &bull; {{ order.items|sum(attribute='quantity') }} items
-                    </p>
-                    <small style="color: #c4b5fd; display: inline-block; margin-top: 4px;">
-                        💳 {{ order.payment_method or 'Cash on Delivery' }}
-                    </small>
-                </div>
-
-                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
-                    <span class="status-badge {{ order.status|lower }}">
-                        {{ order.status }}
-                    </span>
-                    <span style="font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 700;
-                        {% if order.payment_status == 'Verification Required' %}
-                            background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);
-                        {% elif order.payment_status == 'Paid' %}
-                            background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
-                        {% elif order.payment_status == 'Failed' %}
-                            background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);
-                        {% else %}
-                            background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
-                        {% endif %}
-                    ">
-                        {% if order.payment_status == 'Verification Required' %}
-                            ⏳ Payment Verification
-                        {% elif order.payment_status == 'Paid' %}
-                            ✓ Paid
-                        {% elif order.payment_status == 'Failed' %}
-                            ✕ Failed
-                        {% else %}
-                            {{ order.payment_status or 'Pending' }}
-                        {% endif %}
-                    </span>
-                </div>
-            </div>
-
-            <div class="order-bottom">
-                <div>
-                    <span style="font-size: 0.8rem; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.5px;">Total Amount</span>
-                    <h2 style="color: #38bdf8; font-size: 1.5rem; margin: 0;">₹{{ "%.2f"|format(order.total_amount) }}</h2>
-                </div>
-
-                <a href="{{ url_for('order_details', order_id=order.id) }}" class="view-order-btn">
-                    View Details →
-                </a>
-            </div>
-        </div>
-        {% endfor %}
+    <!-- Client-side No Results Matching Search / Filter -->
+    <div class="empty-state-card filter-empty-state" id="clientFilterEmptyState" style="display: none;">
+        <div class="empty-icon-circle">🔍</div>
+        <h3 class="empty-title">No matching orders found</h3>
+        <p class="empty-text">We couldn't find any orders matching your search or status filter.</p>
+        <button type="button" class="clear-filters-action-btn" id="clientClearFiltersBtn">Clear Filters</button>
     </div>
 
     {% else %}
-    <div class="empty-orders">
-        <div style="font-size: 3.5rem; margin-bottom: 15px;">📦</div>
-        <h2>No Orders Yet</h2>
-        <p>You haven't placed any orders yet. Discover our curated catalog today.</p>
-        <a href="{{ url_for('products') }}" class="shop-btn">
-            Start Shopping
+    <!-- Server-side Filter Empty State -->
+    <div class="empty-state-card filter-empty-state">
+        <div class="empty-icon-circle">🔍</div>
+        <h3 class="empty-title">No matching orders found</h3>
+        <p class="empty-text">
+            {% if search_q and status_filter %}
+                No orders matching "<strong>{{ search_q }}</strong>" with status "<strong>{{ status_filter }}</strong>".
+            {% elif search_q %}
+                No orders matching "<strong>{{ search_q }}</strong>".
+            {% elif status_filter %}
+                No orders currently in "<strong>{{ status_filter }}</strong>" status.
+            {% else %}
+                No orders found matching your filters.
+            {% endif %}
+        </p>
+        <a href="{{ url_for('orders') }}" class="clear-filters-action-btn">Clear All Filters</a>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <!-- Complete Empty State (User has placed 0 orders) -->
+    <div class="empty-state-card primary-empty-state">
+        <div class="empty-bag-icon" aria-hidden="true">🛍️</div>
+        <h2 class="empty-title">No orders yet</h2>
+        <p class="empty-text">You haven't placed any orders yet.</p>
+        <a href="{{ url_for('products') }}" class="browse-products-btn">
+            <span>Browse Products</span>
+            <span class="btn-arrow" aria-hidden="true">→</span>
         </a>
     </div>
     {% endif %}
 
 </div>
+
+<!-- Client-side live search and status filter enhancement -->
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('orderSearchInput');
+    const statusSelect = document.getElementById('orderStatusSelect');
+    const orderRows = document.querySelectorAll('.cust-order-row');
+    const tableWrapper = document.querySelector('.orders-table-wrapper');
+    const emptyState = document.getElementById('clientFilterEmptyState');
+    const countIndicator = document.getElementById('ordersCountIndicator');
+    const clearBtn = document.getElementById('clientClearFiltersBtn');
+
+    if (!orderRows.length || !searchInput || !statusSelect) return;
+
+    function filterOrdersLive() {
+        const query = (searchInput.value || '').trim().toLowerCase();
+        let selectedStatus = (statusSelect.value || '').trim().toLowerCase();
+        if (selectedStatus === 'status ▼' || selectedStatus === 'all' || selectedStatus === 'all orders') {
+            selectedStatus = '';
+        }
+
+        let visibleCount = 0;
+
+        orderRows.forEach(function(row) {
+            const orderNum = row.getAttribute('data-order-number') || '';
+            const status = row.getAttribute('data-status') || '';
+            const items = row.getAttribute('data-items') || '';
+
+            const matchesQuery = !query || orderNum.includes(query) || items.includes(query);
+            const matchesStatus = !selectedStatus || status === selectedStatus;
+
+            if (matchesQuery && matchesStatus) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        if (countIndicator) {
+            countIndicator.textContent = 'Showing ' + visibleCount + ' of ' + orderRows.length + (orderRows.length === 1 ? ' order' : ' orders');
+        }
+
+        if (tableWrapper) {
+            tableWrapper.style.display = visibleCount === 0 ? 'none' : '';
+        }
+
+        if (emptyState) {
+            emptyState.style.display = visibleCount === 0 ? 'block' : 'none';
+        }
+    }
+
+    searchInput.addEventListener('input', filterOrdersLive);
+    statusSelect.addEventListener('change', filterOrdersLive);
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+            searchInput.value = '';
+            statusSelect.value = '';
+            filterOrdersLive();
+        });
+    }
+});
+</script>
 {% endblock %}

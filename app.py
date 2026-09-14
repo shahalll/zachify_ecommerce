@@ -182,6 +182,9 @@ def migrate_sqlite_schema():
         if "payment_setting" not in table_names:
             PaymentSetting.__table__.create(db.engine, checkfirst=True)
 
+        if "order_fulfillment" not in table_names:
+            OrderFulfillment.__table__.create(db.engine, checkfirst=True)
+
         PaymentSetting.get_settings()
         ensure_default_admins()
     except Exception as e:
@@ -392,6 +395,56 @@ class Order(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     items = db.relationship("OrderItem", backref="order", lazy=True, cascade="all, delete-orphan")
+    fulfillments = db.relationship("OrderFulfillment", backref="order", lazy=True, cascade="all, delete-orphan")
+
+    @property
+    def effective_fulfillment_status(self):
+        """
+        Computes overall fulfillment status across all fulfillments for this order.
+        """
+        if not self.fulfillments:
+            return "Not Ordered"
+
+        statuses = [f.fulfillment_status for f in self.fulfillments]
+
+        if all(s == "Delivered" for s in statuses):
+            return "Delivered"
+        if any(s == "Out for Delivery" for s in statuses):
+            return "Out for Delivery"
+        if any(s == "Shipped" for s in statuses):
+            return "Shipped"
+        if any(s == "Ordered on Meesho" for s in statuses):
+            return "Ordered on Meesho"
+        if any(s == "Return Requested" for s in statuses):
+            return "Return Requested"
+        if any(s == "Returned" for s in statuses):
+            return "Returned"
+        if all(s == "Cancelled" for s in statuses):
+            return "Cancelled"
+
+        return "Not Ordered"
+
+    @property
+    def is_ready_to_fulfill(self):
+        """Order is Ready to Fulfill when Paid, not cancelled, and fulfillment is Not Ordered."""
+        return (
+            self.payment_status == "Paid"
+            and self.status != "Cancelled"
+            and self.effective_fulfillment_status == "Not Ordered"
+        )
+
+    @property
+    def primary_tracking_info(self):
+        """Returns tracking info (courier, tracking_number, tracking_url) if any fulfillment has it."""
+        for f in self.fulfillments:
+            if f.tracking_number or f.tracking_url or f.courier_name:
+                return {
+                    "courier_name": f.courier_name,
+                    "tracking_number": f.tracking_number,
+                    "tracking_url": f.tracking_url,
+                    "status": f.fulfillment_status,
+                }
+        return None
 
 
 class OrderItem(db.Model):
@@ -403,6 +456,85 @@ class OrderItem(db.Model):
     quantity = db.Column(db.Integer, nullable=False, default=1)
     unit_price = db.Column(db.Float, nullable=False, default=0.0)
     total_price = db.Column(db.Float, nullable=False, default=0.0)
+
+    @property
+    def product(self):
+        if self.product_id:
+            return db.session.get(Product, self.product_id)
+        return None
+
+
+class OrderFulfillment(db.Model):
+    __tablename__ = "order_fulfillment"
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False, index=True)
+    order_item_id = db.Column(db.Integer, db.ForeignKey("order_item.id"), nullable=True, index=True)
+
+    # Historical snapshot of product and source info
+    product_name = db.Column(db.String(200), nullable=True)
+    supplier = db.Column(db.String(100), nullable=False, default="Meesho")
+    supplier_product_url = db.Column(db.String(500), nullable=True)
+    supplier_unit_cost = db.Column(db.Float, nullable=True)
+
+    # Fulfillment & Tracking info
+    supplier_order_id = db.Column(db.String(120), nullable=True)
+    courier_name = db.Column(db.String(100), nullable=True)
+    tracking_number = db.Column(db.String(100), nullable=True)
+    tracking_url = db.Column(db.String(500), nullable=True)
+    fulfillment_status = db.Column(db.String(50), nullable=False, default="Not Ordered")
+    fulfillment_notes = db.Column(db.Text, nullable=True)
+
+    ordered_at = db.Column(db.DateTime, nullable=True)
+    shipped_at = db.Column(db.DateTime, nullable=True)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationship to OrderItem
+    order_item = db.relationship("OrderItem", backref=db.backref("fulfillment", uselist=False), lazy=True)
+
+    @property
+    def gross_profit(self):
+        """Gross Product Profit = (Selling Price - Supplier Unit Cost) * Quantity"""
+        if self.supplier_unit_cost is not None and self.order_item:
+            selling_price = self.order_item.unit_price or 0.0
+            qty = self.order_item.quantity or 1
+            return round((selling_price - self.supplier_unit_cost) * qty, 2)
+        return None
+
+
+def ensure_order_fulfillments(order):
+    """Ensures each item in the order has an associated OrderFulfillment record with snapshotted supplier data."""
+    created = False
+    for item in order.items:
+        if not item.fulfillment:
+            # Snapshot product information if catalog product is available
+            source_url = None
+            source_cost = None
+            supplier_name = "Meesho"
+            if item.product_id:
+                prod = db.session.get(Product, item.product_id)
+                if prod:
+                    source_url = prod.source_product_url
+                    source_cost = prod.source_price
+                    supplier_name = prod.source_platform or "Meesho"
+
+            fulfillment = OrderFulfillment(
+                order_id=order.id,
+                order_item_id=item.id,
+                product_name=item.product_name,
+                supplier=supplier_name,
+                supplier_product_url=source_url,
+                supplier_unit_cost=source_cost,
+                fulfillment_status="Not Ordered",
+            )
+            db.session.add(fulfillment)
+            created = True
+    if created:
+        db.session.commit()
+    return order.fulfillments
 
 
 def seed_default_products():
@@ -1307,6 +1439,7 @@ def admin_orders():
     search_query = request.args.get("q", "").strip()
     status_filter = request.args.get("status", "").strip()
     payment_status_filter = request.args.get("payment_status", "").strip()
+    fulfillment_status_filter = request.args.get("fulfillment_status", "").strip()
 
     query = Order.query
 
@@ -1330,8 +1463,23 @@ def admin_orders():
     orders = query.order_by(Order.created_at.desc()).all()
     all_orders = Order.query.all()
 
+    # Ensure fulfillments exist for all orders on admin view
+    for o in all_orders:
+        if not o.fulfillments and o.items:
+            ensure_order_fulfillments(o)
+
     verification_required_count = sum(1 for o in all_orders if o.payment_status == "Verification Required")
     paid_count = sum(1 for o in all_orders if o.payment_status == "Paid")
+    ready_to_fulfill_count = sum(1 for o in all_orders if o.is_ready_to_fulfill)
+
+    if fulfillment_status_filter:
+        if fulfillment_status_filter.lower() == "ready_to_fulfill":
+            orders = [o for o in orders if o.is_ready_to_fulfill]
+        else:
+            orders = [
+                o for o in orders
+                if o.effective_fulfillment_status.lower() == fulfillment_status_filter.lower()
+            ]
 
     return render_template(
         "admin_orders.html",
@@ -1339,8 +1487,10 @@ def admin_orders():
         search_query=search_query,
         status_filter=status_filter,
         payment_status_filter=payment_status_filter,
+        fulfillment_status_filter=fulfillment_status_filter,
         verification_required_count=verification_required_count,
         paid_count=paid_count,
+        ready_to_fulfill_count=ready_to_fulfill_count,
     )
 
 
@@ -1386,6 +1536,8 @@ def admin_payment_settings():
 @admin_required
 def admin_order_details(order_id):
     order = Order.query.get_or_404(order_id)
+    ensure_order_fulfillments(order)
+
     allowed_statuses = [
         "Pending",
         "Confirmed",
@@ -1394,6 +1546,17 @@ def admin_order_details(order_id):
         "Shipped",
         "Delivered",
         "Cancelled",
+    ]
+
+    allowed_fulfillment_statuses = [
+        "Not Ordered",
+        "Ordered on Meesho",
+        "Shipped",
+        "Out for Delivery",
+        "Delivered",
+        "Cancelled",
+        "Return Requested",
+        "Returned",
     ]
 
     if request.method == "POST":
@@ -1410,7 +1573,100 @@ def admin_order_details(order_id):
         "admin_order_details.html",
         order=order,
         status_options=allowed_statuses,
+        fulfillment_status_options=allowed_fulfillment_statuses,
     )
+
+
+@app.route("/admin/order/<int:order_id>/fulfillment", methods=["POST"])
+@admin_required
+def admin_update_fulfillment(order_id):
+    order = Order.query.get_or_404(order_id)
+    fulfillment_id = request.form.get("fulfillment_id", type=int)
+
+    fulfillment = None
+    if fulfillment_id:
+        fulfillment = OrderFulfillment.query.filter_by(id=fulfillment_id, order_id=order.id).first()
+
+    if not fulfillment:
+        flash("Fulfillment record not found for this order.", "danger")
+        return redirect(url_for("admin_order_details", order_id=order.id))
+
+    supplier = request.form.get("supplier", "Meesho").strip() or "Meesho"
+    supplier_order_id = request.form.get("supplier_order_id", "").strip() or None
+    supplier_unit_cost_raw = request.form.get("supplier_unit_cost", "").strip()
+    courier_name = request.form.get("courier_name", "").strip() or None
+    tracking_number = request.form.get("tracking_number", "").strip() or None
+    tracking_url = request.form.get("tracking_url", "").strip() or None
+    fulfillment_status = request.form.get("fulfillment_status", "Not Ordered").strip()
+    fulfillment_notes = request.form.get("fulfillment_notes", "").strip() or None
+
+    allowed_fulfillment_statuses = [
+        "Not Ordered",
+        "Ordered on Meesho",
+        "Shipped",
+        "Out for Delivery",
+        "Delivered",
+        "Cancelled",
+        "Return Requested",
+        "Returned",
+    ]
+
+    if fulfillment_status not in allowed_fulfillment_statuses:
+        flash("Invalid fulfillment status selected.", "danger")
+        return redirect(url_for("admin_order_details", order_id=order.id))
+
+    supplier_unit_cost = None
+    if supplier_unit_cost_raw:
+        try:
+            supplier_unit_cost = float(supplier_unit_cost_raw)
+            if supplier_unit_cost < 0:
+                flash("Supplier cost cannot be negative.", "danger")
+                return redirect(url_for("admin_order_details", order_id=order.id))
+        except ValueError:
+            flash("Invalid supplier cost format. Please enter a valid number.", "danger")
+            return redirect(url_for("admin_order_details", order_id=order.id))
+
+    supplier_product_url = request.form.get("supplier_product_url", "").strip()
+    if supplier_product_url:
+        fulfillment.supplier_product_url = supplier_product_url
+
+    fulfillment.supplier = supplier
+    fulfillment.supplier_order_id = supplier_order_id
+    fulfillment.supplier_unit_cost = supplier_unit_cost
+    fulfillment.courier_name = courier_name
+    fulfillment.tracking_number = tracking_number
+    fulfillment.tracking_url = tracking_url
+    fulfillment.fulfillment_status = fulfillment_status
+    fulfillment.fulfillment_notes = fulfillment_notes
+
+    # Update lifecycle timestamps
+    now = datetime.utcnow()
+    if fulfillment_status == "Ordered on Meesho" and not fulfillment.ordered_at:
+        fulfillment.ordered_at = now
+    elif fulfillment_status == "Shipped":
+        if not fulfillment.ordered_at:
+            fulfillment.ordered_at = now
+        if not fulfillment.shipped_at:
+            fulfillment.shipped_at = now
+    elif fulfillment_status == "Delivered":
+        if not fulfillment.ordered_at:
+            fulfillment.ordered_at = now
+        if not fulfillment.shipped_at:
+            fulfillment.shipped_at = now
+        if not fulfillment.delivered_at:
+            fulfillment.delivered_at = now
+
+    # Synchronize parent order status if appropriate, without modifying payment status
+    if fulfillment_status == "Ordered on Meesho" and order.status in ["Pending", "Confirmed"]:
+        order.status = "Processing"
+    elif fulfillment_status == "Shipped" and order.status in ["Pending", "Confirmed", "Processing", "Packed"]:
+        order.status = "Shipped"
+    elif fulfillment_status == "Delivered" and order.status != "Delivered":
+        order.status = "Delivered"
+
+    db.session.commit()
+    flash(f"Fulfillment details saved for '{fulfillment.product_name or 'Item'}'. Status: '{fulfillment_status}'.", "success")
+    return redirect(url_for("admin_order_details", order_id=order.id))
 
 
 @app.route("/admin/order/<int:order_id>/verify-payment", methods=["POST"])
@@ -1805,6 +2061,18 @@ def checkout():
                 )
                 db.session.add(order_item)
 
+                # Snapshot supplier information for historical tracking & fulfillment
+                fulfillment = OrderFulfillment(
+                    order=order,
+                    order_item=order_item,
+                    product_name=prod.name,
+                    supplier=prod.source_platform or "Meesho",
+                    supplier_product_url=prod.source_product_url,
+                    supplier_unit_cost=prod.source_price,
+                    fulfillment_status="Not Ordered",
+                )
+                db.session.add(fulfillment)
+
                 # Deduct inventory safely
                 prod.stock = max(0, prod.stock - qty)
 
@@ -1855,13 +2123,42 @@ def orders():
         flash("Please login first.", "danger")
         return redirect(url_for("login"))
 
-    user_orders = Order.query.filter_by(
+    all_user_orders = Order.query.filter_by(
         user_id=session["user_id"]
     ).order_by(Order.created_at.desc()).all()
 
+    # Calculate customer summary metrics
+    total_orders_count = len(all_user_orders)
+    processing_count = sum(1 for o in all_user_orders if o.status in ["Processing", "Confirmed", "Packed", "Pending"])
+    delivered_count = sum(1 for o in all_user_orders if o.status == "Delivered")
+
+    # Server-side search and status filter
+    search_q = request.args.get("q", "").strip()
+    status_filter = request.args.get("status", "").strip()
+
+    filtered_orders = all_user_orders
+    if search_q:
+        q_lower = search_q.lower()
+        filtered_orders = [
+            o for o in filtered_orders
+            if q_lower in (o.order_number or "").lower()
+            or any(q_lower in (item.product_name or "").lower() for item in o.items)
+        ]
+    if status_filter and status_filter.lower() != "all":
+        filtered_orders = [
+            o for o in filtered_orders
+            if (o.status or "").lower() == status_filter.lower()
+        ]
+
     return render_template(
         "orders.html",
-        orders=user_orders
+        orders=filtered_orders,
+        all_orders=all_user_orders,
+        total_orders_count=total_orders_count,
+        processing_count=processing_count,
+        delivered_count=delivered_count,
+        search_q=search_q,
+        status_filter=status_filter
     )
 
 
