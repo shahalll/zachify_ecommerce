@@ -573,7 +573,7 @@ body {
     gap: 12px;
 }
 
-.order-row {
+.order-list .order-row {
     display: grid;
     grid-template-columns: 1.3fr auto auto auto;
     align-items: center;
@@ -740,7 +740,7 @@ body {
         grid-template-columns: 1fr;
     }
 
-    .order-row {
+    .order-list .order-row {
         grid-template-columns: 1fr;
         align-items: flex-start;
     }
@@ -3339,6 +3339,35 @@ tr:hover {
     transform: scale(1.08);
 }
 
+/* WhatsApp Order Button on Product Details */
+.whatsapp-btn {
+    flex: 1 1 100%;
+    width: 100%;
+    padding: 18px 28px;
+    border: none;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+    color: #FFFFFF !important;
+    font-size: 17px;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: all 0.35s ease;
+    box-shadow: 0 12px 32px rgba(37, 211, 102, 0.28);
+    box-sizing: border-box;
+}
+
+.whatsapp-btn:hover {
+    background: linear-gradient(135deg, #20BA5A 0%, #0E7467 100%);
+    transform: translateY(-3px);
+    box-shadow: 0 18px 42px rgba(37, 211, 102, 0.45);
+    color: #FFFFFF !important;
+}
+
 /* Info Cards Grid (Delivery & Warranty) */
 .info-cards-grid {
     display: grid;
@@ -4385,18 +4414,18 @@ tr:hover {
     margin:140px auto 60px;
     padding:0 20px;
 }
-.orders-header{
+.orders-page .orders-header{
     text-align:center;
     margin-bottom:40px;
 }
 
-.orders-header h1{
+.orders-page .orders-header h1{
     color:#fff;
     font-size:42px;
     margin-bottom:10px;
 }
 
-.orders-header p{
+.orders-page .orders-header p{
     color:#9ca3af;
     font-size:18px;
 }
@@ -7443,4 +7472,184 @@ box-shadow:0 10px 30px rgba(0,0,0,.35);
         min-width: 100%;
     }
 }
+
+/* ==========================================================
+   ADMIN ORDERS TABLE (SHARED CSS GRID ALIGNMENT)
+========================================================== */
+
+.table-card.admin-orders-card {
+    padding: 0;
+    overflow: hidden;
+    background: #18181d;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.admin-orders-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    background: transparent;
+}
+
+#adminOrdersTable.admin-orders-table {
+    width: 100%;
+    min-width: 1080px;
+    border-collapse: collapse;
+    background: transparent;
+    display: block;
+    box-sizing: border-box;
+}
+
+#adminOrdersTable thead,
+#adminOrdersTable tbody {
+    display: block;
+    width: 100%;
+}
+
+.orders-header,
+.order-row {
+    display: grid;
+    grid-template-columns: 1.1fr 1.85fr 0.9fr 1.2fr 1.35fr 1.1fr 1fr 1.1fr;
+    align-items: center;
+    column-gap: 16px;
+    padding: 0 24px;
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.orders-header {
+    background: #8b5cf6;
+    border-radius: 18px 18px 0 0;
+    min-height: 56px;
+}
+
+.orders-header th {
+    background: transparent;
+    color: #ffffff;
+    padding: 16px 0;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+    border: none;
+    box-sizing: border-box;
+}
+
+.order-row {
+    background: #202028;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    min-height: 74px;
+    transition: background 0.2s ease;
+    border-radius: 0;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+}
+
+#adminOrdersTable tr,
+#adminOrdersTable tr:nth-child(even),
+#adminOrdersTable tr:nth-child(odd) {
+    background: #202028;
+}
+
+#adminOrdersTable .orders-header {
+    background: #8b5cf6;
+}
+
+#adminOrdersTable .order-row:hover,
+#adminOrdersTable .order-row:hover td {
+    background: #292933;
+}
+
+#adminOrdersTable tbody .order-row:last-child {
+    border-bottom: none;
+    border-radius: 0 0 18px 18px;
+}
+
+.order-row td {
+    background: transparent;
+    padding: 14px 0;
+    color: #f1f1f1;
+    border: none;
+    text-align: left;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.order-row td:first-child,
+.order-row td:last-child {
+    border-radius: 0;
+}
+
+.order-row td.td-order-no {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.order-row td.td-customer {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.order-row td.td-customer .customer-name,
+.order-row td.td-customer .customer-email {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+}
+
+.order-row td.td-total {
+    white-space: nowrap;
+}
+
+.order-row td.td-payment,
+.order-row td.td-fulfillment,
+.order-row td.td-status {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+}
+
+.order-row td.td-date {
+    white-space: nowrap;
+}
+
+.order-row td.td-action {
+    display: flex;
+    align-items: center;
+}
+
+.order-row td.td-action .edit-btn {
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: center;
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 10px;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+#adminOrdersTable .empty-orders-row {
+    display: block;
+    width: 100%;
+}
+
+#adminOrdersTable .empty-orders-row td {
+    display: block;
+    width: 100%;
+    text-align: center;
+    background: #202028;
+    border-radius: 0 0 18px 18px;
+    box-sizing: border-box;
+    padding: 40px;
+}
+
 

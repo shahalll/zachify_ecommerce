@@ -95,6 +95,15 @@
                 <a href="{{ url_for('add_to_wishlist', product_id=product.id) }}" class="wishlist-btn" title="Add to Wishlist" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">
                     ♡
                 </a>
+
+                {% set product_display_price = "%.2f"|format(product.price) if (product.price % 1 != 0) else product.price|int %}
+                {% set whatsapp_message = "Hi Zachify, I'm interested in " ~ product.name ~ ". The listed price is ₹" ~ product_display_price ~ ". I'd like to know more about this product." %}
+                {% set whatsapp_product_url = build_whatsapp_url(whatsapp_message) %}
+                {% if whatsapp_product_url %}
+                <a href="{{ whatsapp_product_url }}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn" id="orderOnWhatsAppBtn" title="Order on WhatsApp">
+                    💬 Order on WhatsApp
+                </a>
+                {% endif %}
             </div>
 
             <!-- Delivery & Warranty Information Grid -->

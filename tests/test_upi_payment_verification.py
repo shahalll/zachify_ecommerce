@@ -347,6 +347,90 @@ class UpiPaymentVerificationTests(unittest.TestCase):
             res2 = client.get(f"/order_details/{order_id}")
             self.assertEqual(res2.status_code, 404)
 
+    def test_admin_can_save_and_normalize_whatsapp_number(self):
+        """Admin can save, normalize, edit, and clear WhatsApp Business Number."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "adminuser"
+
+            # 1. View settings page and confirm input exists
+            res_get = client.get("/admin/payment-settings")
+            self.assertEqual(res_get.status_code, 200)
+            self.assertIn(b"WhatsApp Business Number", res_get.data)
+            self.assertIn(b"Used for WhatsApp contact and ordering buttons on the Zachify website.", res_get.data)
+
+            # 2. Save 10-digit Indian number: 9876543210 -> +91 9876543210
+            res_post1 = client.post(
+                "/admin/payment-settings",
+                data={
+                    "upi_id": "teststore@upi",
+                    "whatsapp_number": "9876543210",
+                    "is_upi_enabled": "1",
+                    "is_cod_enabled": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(res_post1.status_code, 200)
+
+            with ecommerce_app.app.app_context():
+                st = ecommerce_app.PaymentSetting.get_settings()
+                self.assertEqual(st.whatsapp_number, "+91 9876543210")
+                self.assertEqual(st.whatsapp_digits, "919876543210")
+
+            # 3. Save formatted number with +91: +91 9123456789 -> +91 9123456789
+            res_post2 = client.post(
+                "/admin/payment-settings",
+                data={
+                    "upi_id": "teststore@upi",
+                    "whatsapp_number": "+91 9123456789",
+                    "is_upi_enabled": "1",
+                    "is_cod_enabled": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(res_post2.status_code, 200)
+
+            with ecommerce_app.app.app_context():
+                st = ecommerce_app.PaymentSetting.get_settings()
+                self.assertEqual(st.whatsapp_number, "+91 9123456789")
+
+            # 4. Clear the number by submitting empty string
+            res_post3 = client.post(
+                "/admin/payment-settings",
+                data={
+                    "upi_id": "teststore@upi",
+                    "whatsapp_number": "",
+                    "is_upi_enabled": "1",
+                    "is_cod_enabled": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(res_post3.status_code, 200)
+
+            with ecommerce_app.app.app_context():
+                st = ecommerce_app.PaymentSetting.get_settings()
+                self.assertEqual(st.whatsapp_number, "")
+
+    def test_whatsapp_number_invalid_format_rejected(self):
+        """Invalid short numbers are rejected with a flash message."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "adminuser"
+
+            res = client.post(
+                "/admin/payment-settings",
+                data={
+                    "upi_id": "teststore@upi",
+                    "whatsapp_number": "12345",
+                    "is_upi_enabled": "1",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertIn(b"Invalid WhatsApp number format", res.data)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -117,124 +117,126 @@ Customer Orders - Zachify Admin
         </div>
     </div>
 
-    <div class="table-card">
-        <table class="product-table" id="adminOrdersTable">
-            <thead>
-                <tr>
-                    <th>Order No</th>
-                    <th>Customer</th>
-                    <th>Total</th>
-                    <th>Payment Status</th>
-                    <th>Fulfillment</th>
-                    <th>Order Status</th>
-                    <th>Date</th>
-                    <th style="width: 130px;">Action</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for order in orders %}
-                <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}" data-payment="{{ (order.payment_status or 'pending')|lower }}" data-fulfillment="{{ 'ready_to_fulfill ' if order.is_ready_to_fulfill else '' }}{{ order.effective_fulfillment_status|lower }}">
-                    <td>
-                        <strong style="color: #a78bfa; font-family: monospace; font-size: 15px;">
-                            {{ order.order_number }}
-                        </strong>
-                    </td>
+    <div class="table-card admin-orders-card">
+        <div class="admin-orders-table-wrapper">
+            <table class="product-table admin-orders-table" id="adminOrdersTable">
+                <thead>
+                    <tr class="orders-header">
+                        <th>Order No</th>
+                        <th>Customer</th>
+                        <th>Total</th>
+                        <th>Payment Status</th>
+                        <th>Fulfillment</th>
+                        <th>Order Status</th>
+                        <th>Date</th>
+                        <th class="th-action">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for order in orders %}
+                    <tr class="order-row" data-search="{{ order.order_number|lower }} {{ (order.user.username if order.user else '')|lower }} {{ (order.user.email if order.user else '')|lower }} {{ order.user_id }}" data-payment="{{ (order.payment_status or 'pending')|lower }}" data-fulfillment="{{ 'ready_to_fulfill ' if order.is_ready_to_fulfill else '' }}{{ order.effective_fulfillment_status|lower }}">
+                        <td class="td-order-no">
+                            <strong style="color: #a78bfa; font-family: monospace; font-size: 15px;">
+                                {{ order.order_number }}
+                            </strong>
+                        </td>
 
-                    <td style="text-align: left;">
-                        <div style="font-weight: 600; color: #ffffff;">
-                            {{ order.user.username if order.user else 'User #' ~ order.user_id }}
-                        </div>
-                        <small style="color: #94a3b8;">
-                            Customer ID: #{{ order.user_id }} {% if order.user %}&bull; {{ order.user.email }}{% endif %}
-                        </small>
-                    </td>
+                        <td class="td-customer" style="text-align: left;">
+                            <div class="customer-name" style="font-weight: 600; color: #ffffff;" title="{{ order.user.username if order.user else 'User #' ~ order.user_id }}">
+                                {{ order.user.username if order.user else 'User #' ~ order.user_id }}
+                            </div>
+                            <small class="customer-email" style="color: #94a3b8;" title="Customer ID: #{{ order.user_id }} {% if order.user %}• {{ order.user.email }}{% endif %}">
+                                Customer ID: #{{ order.user_id }} {% if order.user %}&bull; {{ order.user.email }}{% endif %}
+                            </small>
+                        </td>
 
-                    <td style="color: #38bdf8; font-weight: 700; font-size: 15px;">
-                        ₹{{ "%.2f"|format(order.total_amount) }}
-                    </td>
+                        <td class="td-total" style="color: #38bdf8; font-weight: 700; font-size: 15px;">
+                            ₹{{ "%.2f"|format(order.total_amount) }}
+                        </td>
 
-                    <td>
-                        <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;
-                            {% if order.payment_status == 'Verification Required' %}
-                                background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);
-                            {% elif order.payment_status == 'Paid' %}
-                                background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
-                            {% elif order.payment_status == 'Failed' %}
-                                background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);
+                        <td class="td-payment">
+                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;
+                                {% if order.payment_status == 'Verification Required' %}
+                                    background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);
+                                {% elif order.payment_status == 'Paid' %}
+                                    background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
+                                {% elif order.payment_status == 'Failed' %}
+                                    background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);
+                                {% else %}
+                                    background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+                                {% endif %}
+                            ">
+                                {% if order.payment_status == 'Verification Required' %}
+                                    ⏳ Verify ({{ order.payment_method or 'UPI' }})
+                                {% elif order.payment_status == 'Paid' %}
+                                    ✓ Paid ({{ order.payment_method or 'UPI' }})
+                                {% elif order.payment_status == 'Failed' %}
+                                    ✕ Failed
+                                {% else %}
+                                    {{ order.payment_status or 'Pending' }}
+                                {% endif %}
+                            </span>
+                        </td>
+
+                        <td class="td-fulfillment">
+                            {% if order.is_ready_to_fulfill %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.45);">
+                                    🟠 Ready to Fulfill
+                                </span>
+                            {% elif order.effective_fulfillment_status == 'Ordered on Meesho' %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);">
+                                    📦 Ordered on Meesho
+                                </span>
+                            {% elif order.effective_fulfillment_status == 'Shipped' %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);">
+                                    🚚 Shipped
+                                </span>
+                            {% elif order.effective_fulfillment_status == 'Out for Delivery' %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.35);">
+                                    🛵 Out for Delivery
+                                </span>
+                            {% elif order.effective_fulfillment_status == 'Delivered' %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">
+                                    ✅ Delivered
+                                </span>
+                            {% elif order.effective_fulfillment_status == 'Cancelled' %}
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35);">
+                                    ✕ Cancelled
+                                </span>
                             {% else %}
-                                background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+                                <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25);">
+                                    ⚪ {{ order.effective_fulfillment_status }}
+                                </span>
                             {% endif %}
-                        ">
-                            {% if order.payment_status == 'Verification Required' %}
-                                ⏳ Verify ({{ order.payment_method or 'UPI' }})
-                            {% elif order.payment_status == 'Paid' %}
-                                ✓ Paid ({{ order.payment_method or 'UPI' }})
-                            {% elif order.payment_status == 'Failed' %}
-                                ✕ Failed
-                            {% else %}
-                                {{ order.payment_status or 'Pending' }}
-                            {% endif %}
-                        </span>
-                    </td>
+                        </td>
 
-                    <td>
-                        {% if order.is_ready_to_fulfill %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.45);">
-                                🟠 Ready to Fulfill
+                        <td class="td-status">
+                            <span class="status-badge {{ order.status|lower }}">
+                                {{ order.status }}
                             </span>
-                        {% elif order.effective_fulfillment_status == 'Ordered on Meesho' %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);">
-                                📦 Ordered on Meesho
-                            </span>
-                        {% elif order.effective_fulfillment_status == 'Shipped' %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);">
-                                🚚 Shipped
-                            </span>
-                        {% elif order.effective_fulfillment_status == 'Out for Delivery' %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.35);">
-                                🛵 Out for Delivery
-                            </span>
-                        {% elif order.effective_fulfillment_status == 'Delivered' %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">
-                                ✅ Delivered
-                            </span>
-                        {% elif order.effective_fulfillment_status == 'Cancelled' %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35);">
-                                ✕ Cancelled
-                            </span>
-                        {% else %}
-                            <span style="font-size: 12px; padding: 4px 10px; border-radius: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25);">
-                                ⚪ {{ order.effective_fulfillment_status }}
-                            </span>
-                        {% endif %}
-                    </td>
+                        </td>
 
-                    <td>
-                        <span class="status-badge {{ order.status|lower }}">
-                            {{ order.status }}
-                        </span>
-                    </td>
+                        <td class="td-date" style="color: #cbd5e1; font-size: 14px;">
+                            {{ order.created_at.strftime("%d %b %Y") }}
+                        </td>
 
-                    <td style="color: #cbd5e1; font-size: 14px;">
-                        {{ order.created_at.strftime("%d %b %Y") }}
-                    </td>
-
-                    <td>
-                        <a href="{{ url_for('admin_order_details', order_id=order.id) }}" class="edit-btn" style="background: rgba(139, 92, 246, 0.15); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35);">
-                            👁️ View Details
-                        </a>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="8" style="text-align: center; color: #94a3b8; padding: 40px;">
-                        <div style="font-size: 36px; margin-bottom: 10px;">🧾</div>
-                        <p style="font-size: 16px; font-weight: 600; color: #ffffff;">No customer orders placed yet.</p>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                        <td class="td-action">
+                            <a href="{{ url_for('admin_order_details', order_id=order.id) }}" class="edit-btn" style="background: rgba(139, 92, 246, 0.15); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35);">
+                                👁️ View Details
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr class="empty-orders-row">
+                        <td colspan="8" style="text-align: center; color: #94a3b8; padding: 40px;">
+                            <div style="font-size: 36px; margin-bottom: 10px;">🧾</div>
+                            <p style="font-size: 16px; font-weight: 600; color: #ffffff;">No customer orders placed yet.</p>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 
 </div>

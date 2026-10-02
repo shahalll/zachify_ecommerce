@@ -1,7 +1,9 @@
 import os
+import re
 import uuid
 from functools import wraps
 from datetime import datetime
+from urllib.parse import quote
 import click
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -174,6 +176,11 @@ def migrate_sqlite_schema():
                 # Ensure existing records have is_active set to 1
                 conn.execute(text("UPDATE product SET is_active = 1 WHERE is_active IS NULL;"))
 
+            if "payment_setting" in table_names:
+                payment_setting_columns = [col["name"] for col in inspector.get_columns("payment_setting")]
+                if "whatsapp_number" not in payment_setting_columns:
+                    conn.execute(text("ALTER TABLE payment_setting ADD COLUMN whatsapp_number VARCHAR(30) DEFAULT '';"))
+
             conn.commit()
 
         if "review" not in table_names:
@@ -209,7 +216,21 @@ def cart_count():
     if current_user:
         wishlist_count = Wishlist.query.filter_by(user_id=current_user.id).count()
 
-    return {"cart_count": total_quantity, "wishlist_count": wishlist_count, "current_user": current_user}
+    whatsapp_number = ""
+    try:
+        settings = PaymentSetting.get_settings()
+        whatsapp_number = settings.whatsapp_number or ""
+    except Exception:
+        pass
+
+    return {
+        "cart_count": total_quantity,
+        "wishlist_count": wishlist_count,
+        "current_user": current_user,
+        "whatsapp_number": whatsapp_number,
+        "build_whatsapp_url": build_whatsapp_url,
+        "normalize_whatsapp_number": normalize_whatsapp_number,
+    }
 
 
 class User(db.Model):
@@ -326,6 +347,33 @@ class Review(db.Model):
     )
 
 
+def normalize_whatsapp_number(raw_number):
+    """Normalizes phone numbers to standard international digits without + or formatting.
+    For standard 10-digit Indian numbers, adds country code '91'.
+    Handles formats like:
+      - 9876543210 -> 919876543210
+      - +91 9876543210 -> 919876543210
+      - 919876543210 -> 919876543210
+      - 09876543210 -> 919876543210
+      - international: +1 415 555 2671 -> 14155552671
+    Returns empty string if input is empty, null, or invalid.
+    """
+    if not raw_number:
+        return ""
+    digits = re.sub(r"\D", "", str(raw_number).strip())
+    if not digits:
+        return ""
+    if len(digits) == 10:
+        return "91" + digits
+    if len(digits) == 11 and digits.startswith("0"):
+        return "91" + digits[1:]
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits
+    if 10 <= len(digits) <= 15:
+        return digits
+    return ""
+
+
 class PaymentSetting(db.Model):
     __tablename__ = "payment_setting"
 
@@ -343,6 +391,12 @@ class PaymentSetting(db.Model):
     )
     is_upi_enabled = db.Column(db.Boolean, default=True, nullable=False)
     is_cod_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    whatsapp_number = db.Column(db.String(30), nullable=True, default="")
+
+    @property
+    def whatsapp_digits(self):
+        """Returns clean digits without formatting, suitable for wa.me links."""
+        return normalize_whatsapp_number(self.whatsapp_number)
 
     @classmethod
     def get_settings(cls):
@@ -359,6 +413,7 @@ class PaymentSetting(db.Model):
                 ),
                 is_upi_enabled=True,
                 is_cod_enabled=True,
+                whatsapp_number="",
             )
             db.session.add(settings)
             try:
@@ -366,6 +421,37 @@ class PaymentSetting(db.Model):
             except Exception:
                 db.session.rollback()
         return settings
+
+
+def build_whatsapp_url(message="", phone_number=None):
+    """Builds a standardized WhatsApp URL in the format:
+    https://wa.me/<normalized_number>?text=<encoded_message>
+
+    1. Reads configured WhatsApp number from PaymentSetting if phone_number is not provided.
+    2. Safely handles empty/null/unconfigured numbers by returning None.
+    3. Normalizes phone numbers (10-digit Indian, +91, 91, international).
+    4. Safely URL-encodes the message (preserving special characters like #, &, ?, emojis, etc.).
+    5. Returns None if no WhatsApp number is configured or valid.
+    """
+    if phone_number is None:
+        try:
+            settings = PaymentSetting.get_settings()
+            phone_number = settings.whatsapp_number if settings else ""
+        except Exception:
+            phone_number = ""
+
+    clean_number = normalize_whatsapp_number(phone_number)
+    if not clean_number:
+        return None
+
+    if message is not None and str(message).strip():
+        encoded_message = quote(str(message).strip())
+        return f"https://wa.me/{clean_number}?text={encoded_message}"
+    return f"https://wa.me/{clean_number}"
+
+
+app.jinja_env.globals["build_whatsapp_url"] = build_whatsapp_url
+app.jinja_env.globals["normalize_whatsapp_number"] = normalize_whatsapp_number
 
 
 class Order(db.Model):
@@ -1524,6 +1610,24 @@ def admin_payment_settings():
         settings.is_upi_enabled = is_upi_enabled
         settings.is_cod_enabled = is_cod_enabled
 
+        whatsapp_number_raw = request.form.get("whatsapp_number", "").strip()
+        whatsapp_number = ""
+        if whatsapp_number_raw:
+            digits = re.sub(r"\D", "", whatsapp_number_raw)
+            if len(digits) == 10:
+                whatsapp_number = f"+91 {digits}"
+            elif len(digits) == 12 and digits.startswith("91"):
+                whatsapp_number = f"+91 {digits[2:]}"
+            elif len(digits) == 11 and digits.startswith("0"):
+                whatsapp_number = f"+91 {digits[1:]}"
+            elif 10 <= len(digits) <= 15:
+                whatsapp_number = f"+{digits}"
+            else:
+                flash("Invalid WhatsApp number format. Please enter a valid 10-digit mobile number (e.g. +91 9876543210).", "danger")
+                return render_template("admin_payment_settings.html", settings=settings)
+
+        settings.whatsapp_number = whatsapp_number
+
         db.session.commit()
         flash("UPI Payment settings updated successfully!", "success")
         return redirect(url_for("admin_payment_settings"))
@@ -1600,6 +1704,10 @@ def admin_update_fulfillment(order_id):
     fulfillment_status = request.form.get("fulfillment_status", "Not Ordered").strip()
     fulfillment_notes = request.form.get("fulfillment_notes", "").strip() or None
 
+    # Quick action override if "Mark as Ordered" button inside form was pressed
+    if request.form.get("quick_mark_ordered"):
+        fulfillment_status = "Ordered on Meesho"
+
     allowed_fulfillment_statuses = [
         "Not Ordered",
         "Ordered on Meesho",
@@ -1626,9 +1734,15 @@ def admin_update_fulfillment(order_id):
             flash("Invalid supplier cost format. Please enter a valid number.", "danger")
             return redirect(url_for("admin_order_details", order_id=order.id))
 
-    supplier_product_url = request.form.get("supplier_product_url", "").strip()
-    if supplier_product_url:
-        fulfillment.supplier_product_url = supplier_product_url
+    supplier_product_url = request.form.get("supplier_product_url")
+    if supplier_product_url is not None:
+        clean_url = supplier_product_url.strip()
+        if clean_url:
+            if not (clean_url.startswith("http://") or clean_url.startswith("https://")):
+                clean_url = "https://" + clean_url
+            fulfillment.supplier_product_url = clean_url
+        else:
+            fulfillment.supplier_product_url = None
 
     fulfillment.supplier = supplier
     fulfillment.supplier_order_id = supplier_order_id
@@ -1666,6 +1780,26 @@ def admin_update_fulfillment(order_id):
 
     db.session.commit()
     flash(f"Fulfillment details saved for '{fulfillment.product_name or 'Item'}'. Status: '{fulfillment_status}'.", "success")
+    return redirect(url_for("admin_order_details", order_id=order.id))
+
+
+@app.route("/admin/order/<int:order_id>/fulfillment/<int:fulfillment_id>/mark-ordered", methods=["POST"])
+@admin_required
+def admin_mark_fulfillment_ordered(order_id, fulfillment_id):
+    """One-click quick action to mark a fulfillment item as 'Ordered on Meesho'."""
+    order = Order.query.get_or_404(order_id)
+    fulfillment = OrderFulfillment.query.filter_by(id=fulfillment_id, order_id=order.id).first_or_404()
+
+    fulfillment.fulfillment_status = "Ordered on Meesho"
+    if not fulfillment.ordered_at:
+        fulfillment.ordered_at = datetime.utcnow()
+
+    # Synchronize parent order status if appropriate
+    if order.status in ["Pending", "Confirmed"]:
+        order.status = "Processing"
+
+    db.session.commit()
+    flash(f"Item '{fulfillment.product_name or 'Product'}' marked as 'Ordered on Meesho'!", "success")
     return redirect(url_for("admin_order_details", order_id=order.id))
 
 

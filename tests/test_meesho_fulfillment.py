@@ -484,6 +484,96 @@ class MeeshoFulfillmentTests(unittest.TestCase):
             ful = ecommerce_app.db.session.get(ecommerce_app.OrderFulfillment, self.fulfillment_a_id)
             self.assertNotEqual(ful.supplier_order_id, "FORGED_ID")
 
+    # 20. Admin can use dedicated Mark as Ordered quick action route
+    def test_admin_mark_as_ordered_quick_action_dedicated_route(self):
+        self.login_admin()
+        res = self.client.post(
+            f"/admin/order/{self.order_id}/fulfillment/{self.fulfillment_a_id}/mark-ordered",
+            follow_redirects=True,
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode("utf-8")
+        self.assertIn("marked as &#39;Ordered on Meesho&#39;!", html)
+
+        with ecommerce_app.app.app_context():
+            ful = ecommerce_app.db.session.get(ecommerce_app.OrderFulfillment, self.fulfillment_a_id)
+            self.assertEqual(ful.fulfillment_status, "Ordered on Meesho")
+            self.assertIsNotNone(ful.ordered_at)
+
+            ord_obj = ecommerce_app.db.session.get(ecommerce_app.Order, self.order_id)
+            self.assertEqual(ord_obj.status, "Processing")
+
+    # 21. Admin can use Mark as Ordered quick action from inside the form
+    def test_admin_mark_as_ordered_quick_action_form_override(self):
+        self.login_admin()
+        res = self.client.post(
+            f"/admin/order/{self.order_id}/fulfillment",
+            data={
+                "fulfillment_id": self.fulfillment_a_id,
+                "supplier": "Meesho",
+                "supplier_order_id": "MSH-QUICK-FORM-99",
+                "fulfillment_status": "Not Ordered",  # dropdown was left at default
+                "quick_mark_ordered": "1",  # quick action button was clicked
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(res.status_code, 200)
+
+        with ecommerce_app.app.app_context():
+            ful = ecommerce_app.db.session.get(ecommerce_app.OrderFulfillment, self.fulfillment_a_id)
+            self.assertEqual(ful.fulfillment_status, "Ordered on Meesho")
+            self.assertEqual(ful.supplier_order_id, "MSH-QUICK-FORM-99")
+            self.assertIsNotNone(ful.ordered_at)
+
+    # 22. Admin can view, edit, and save the Meesho product URL on the order details page
+    def test_admin_can_edit_and_save_meesho_url(self):
+        self.login_admin()
+
+        # Step A: View order and ensure editable supplier_product_url input is present
+        res_view = self.client.get(f"/admin/order/{self.order_id}")
+        self.assertEqual(res_view.status_code, 200)
+        html_view = res_view.data.decode("utf-8")
+        self.assertIn('name="supplier_product_url"', html_view)
+        self.assertIn("https://www.meesho.com/s/p/silk-saree-101", html_view)
+
+        # Step B: Admin updates to a new Meesho product URL
+        updated_url = "https://www.meesho.com/s/p/updated-silk-saree-2026"
+        res_update = self.client.post(
+            f"/admin/order/{self.order_id}/fulfillment",
+            data={
+                "fulfillment_id": self.fulfillment_a_id,
+                "supplier": "Meesho",
+                "supplier_product_url": updated_url,
+                "fulfillment_status": "Not Ordered",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(res_update.status_code, 200)
+
+        # Step C: Verify persistence in database
+        with ecommerce_app.app.app_context():
+            ful = ecommerce_app.db.session.get(ecommerce_app.OrderFulfillment, self.fulfillment_a_id)
+            self.assertEqual(ful.supplier_product_url, updated_url)
+
+        # Step D: Verify new URL is rendered on order page and Open Meesho links to it
+        res_refresh = self.client.get(f"/admin/order/{self.order_id}")
+        html_refresh = res_refresh.data.decode("utf-8")
+        self.assertIn(updated_url, html_refresh)
+
+    # 23. Customer cannot access the dedicated Mark as Ordered route
+    def test_customer_cannot_mark_as_ordered_quick_action(self):
+        self.login_customer(customer_id=self.customer_id)
+        res = self.client.post(
+            f"/admin/order/{self.order_id}/fulfillment/{self.fulfillment_a_id}/mark-ordered",
+            follow_redirects=False,
+        )
+        self.assertIn(res.status_code, [302, 403])
+
+        with ecommerce_app.app.app_context():
+            ful = ecommerce_app.db.session.get(ecommerce_app.OrderFulfillment, self.fulfillment_a_id)
+            self.assertEqual(ful.fulfillment_status, "Not Ordered")
+
 
 if __name__ == "__main__":
     unittest.main()
+

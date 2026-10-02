@@ -147,6 +147,22 @@ UPI Payment Settings - Zachify Admin
                     </small>
                 </div>
 
+                <!-- WhatsApp Business Number -->
+                <div style="padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08);">
+                    <label class="form-field-label">WhatsApp Business Number</label>
+                    <input
+                        type="text"
+                        name="whatsapp_number"
+                        id="whatsappNumberInput"
+                        value="{{ settings.whatsapp_number or '' }}"
+                        placeholder="+91 9876543210"
+                        style="font-family: monospace; font-size: 15px;"
+                    >
+                    <small style="color: #94a3b8; font-size: 12px; margin-top: 4px; display: block;">
+                        Used for WhatsApp contact and ordering buttons on the Zachify website.
+                    </small>
+                </div>
+
             </div>
 
             <div style="display: flex; gap: 15px; margin-top: 30px; flex-wrap: wrap;">

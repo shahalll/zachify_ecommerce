@@ -261,18 +261,29 @@ Order #{{ order.order_number }} Details - Zachify Admin
                     {% set meesho_url = (ful.supplier_product_url if ful and ful.supplier_product_url else (item.product.source_product_url if item.product else None)) %}
                     <div style="padding: 16px; background: rgba(0,0,0,0.2); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); {% if not loop.last %}margin-bottom: 20px;{% endif %}">
                         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.06);">
-                            <div style="display: flex; align-items: center; gap: 10px;">
+                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                                 <span style="font-weight: 700; color: #ffffff; font-size: 15px;">
                                     Product: {{ item.product_name }}
                                 </span>
                                 <span style="color: #a78bfa; font-size: 13px; font-weight: 600;">(Qty: {{ item.quantity }})</span>
+                                <span class="status-badge" style="font-size: 11px; padding: 2px 8px; background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3);">
+                                    {{ ful.fulfillment_status if ful else 'Not Ordered' }}
+                                </span>
                             </div>
 
-                            {% if meesho_url %}
-                                <a href="{{ meesho_url }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(236, 72, 153, 0.15); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.35); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
-                                    ↗ Open Meesho Product
-                                </a>
-                            {% endif %}
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <form method="POST" action="{{ url_for('admin_mark_fulfillment_ordered', order_id=order.id, fulfillment_id=ful.id) }}" style="display: inline-block; margin: 0;">
+                                    <button type="submit" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(168, 85, 247, 0.22); color: #f3e8ff; border: 1px solid rgba(168, 85, 247, 0.5); font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="One-click Mark as Ordered on Meesho">
+                                        📦 Mark as Ordered
+                                    </button>
+                                </form>
+
+                                {% if meesho_url %}
+                                    <a href="{{ meesho_url }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(236, 72, 153, 0.15); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.35); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                                        ↗ Open Meesho Product
+                                    </a>
+                                {% endif %}
+                            </div>
                         </div>
 
                         <!-- Admin Profit Information Card -->
@@ -341,6 +352,19 @@ Order #{{ order.order_number }} Details - Zachify Admin
                                 </div>
                             </div>
 
+                            <!-- Editable Meesho / Supplier Product URL -->
+                            <div style="margin-bottom: 12px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                    <label style="font-size: 12px; color: #cbd5e1; font-weight: 600;">Meesho Product URL (Supplier Link)</label>
+                                    {% if meesho_url %}
+                                        <a href="{{ meesho_url }}" target="_blank" rel="noopener noreferrer" style="color: #f472b6; font-size: 11px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;">
+                                            ↗ Test Open Link
+                                        </a>
+                                    {% endif %}
+                                </div>
+                                <input type="url" name="supplier_product_url" value="{{ ful.supplier_product_url if (ful and ful.supplier_product_url) else (item.product.source_product_url if item.product else '') }}" placeholder="https://www.meesho.com/s/p/..." class="inventory-search" style="width: 100%; box-sizing: border-box;">
+                            </div>
+
                             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px;">
                                 <div>
                                     <label style="display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 4px; font-weight: 600;">Courier Partner</label>
@@ -363,7 +387,12 @@ Order #{{ order.order_number }} Details - Zachify Admin
                                 <input type="text" name="fulfillment_notes" value="{{ ful.fulfillment_notes if (ful and ful.fulfillment_notes) else '' }}" placeholder="Internal admin notes (not visible to customer)..." class="inventory-search" style="width: 100%; box-sizing: border-box;">
                             </div>
 
-                            <div style="display: flex; justify-content: flex-end;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                                <div>
+                                    <button type="submit" name="quick_mark_ordered" value="1" class="quick-btn" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); font-weight: 600; padding: 8px 16px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="Save all changes and mark as Ordered on Meesho">
+                                        📦 Mark as Ordered
+                                    </button>
+                                </div>
                                 <button type="submit" class="quick-btn" style="background: rgba(168, 85, 247, 0.2); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 700; padding: 8px 18px;">
                                     💾 Save Fulfillment Details
                                 </button>
