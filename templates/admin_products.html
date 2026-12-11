@@ -136,13 +136,8 @@ Admin Products - Zachify
                 <tr class="product-row" data-name="{{ product.name|lower }}" data-category="{{ product.category|lower }}" data-id="{{ product.id }}" data-status="{{ 'active' if product.is_active else 'inactive' }}" data-source="{{ (product.source_platform or '')|lower }}">
                     <td>
                         <div class="admin-product-thumb">
-                            {% if product.image.startswith('http://') or product.image.startswith('https://') %}
-                                <img src="{{ product.image }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                                <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
-                            {% else %}
-                                <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                                <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
-                            {% endif %}
+                            <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                            <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
                         </div>
                     </td>
                     <td style="color: #a78bfa; font-weight: 600;">#{{ product.id }}</td>

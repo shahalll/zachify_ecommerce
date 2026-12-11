@@ -459,7 +459,12 @@ def migrate_sqlite_schema():
 def get_user_wishlist_ids(user):
     if not user:
         return []
-    return [item.product_id for item in Wishlist.query.filter_by(user_id=user.id).all()]
+    return [
+        item.product_id
+        for item in Wishlist.query.join(Product, Wishlist.product_id == Product.id)
+        .filter(Wishlist.user_id == user.id, Product.is_active == True)
+        .all()
+    ]
 
 
 @app.context_processor
@@ -471,7 +476,11 @@ def cart_count():
     current_user = get_current_user()
     wishlist_count = 0
     if current_user:
-        wishlist_count = Wishlist.query.filter_by(user_id=current_user.id).count()
+        wishlist_count = (
+            Wishlist.query.join(Product, Wishlist.product_id == Product.id)
+            .filter(Wishlist.user_id == current_user.id, Product.is_active == True)
+            .count()
+        )
 
     whatsapp_number = ""
     try:
@@ -1046,7 +1055,11 @@ def dashboard():
             .all()
         )
 
-    wishlist_count = Wishlist.query.filter_by(user_id=current_user.id).count()
+    wishlist_count = (
+        Wishlist.query.join(Product, Wishlist.product_id == Product.id)
+        .filter(Wishlist.user_id == current_user.id, Product.is_active == True)
+        .count()
+    )
     cart_data = session.get("cart", {})
     cart_count = sum(int(quantity) for quantity in cart_data.values() if str(quantity).isdigit())
     total_spent = sum(order.total_amount for order in orders)
@@ -1227,6 +1240,8 @@ def products():
     )
     categories = [cat[0] for cat in categories_raw if cat[0]]
 
+    total_active_products = Product.query.filter(Product.is_active == True).count()
+
     # Response for AJAX filter updates
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return render_template(
@@ -1234,6 +1249,7 @@ def products():
             products=filtered_products,
             wishlist_ids=wishlist_ids,
             validation_error=validation_error,
+            total_active_products=total_active_products,
         )
 
     return render_template(
@@ -1243,6 +1259,7 @@ def products():
         categories=categories,
         filter_state=filter_state,
         validation_error=validation_error,
+        total_active_products=total_active_products,
         total_results=len(filtered_products),
         selected_categories=[filter_state["category"]] if filter_state["category"] else [],
         price_min=float(filter_state["min_price"]) if filter_state["min_price"].replace('.', '', 1).isdigit() else None,
@@ -1564,7 +1581,8 @@ def wishlist_page():
         return redirect(url_for("login"))
 
     wishlist_items = (
-        Wishlist.query.filter_by(user_id=current_user.id)
+        Wishlist.query.join(Product, Wishlist.product_id == Product.id)
+        .filter(Wishlist.user_id == current_user.id, Product.is_active == True)
         .order_by(Wishlist.created_at.desc())
         .all()
     )

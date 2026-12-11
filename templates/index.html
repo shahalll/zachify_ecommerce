@@ -174,8 +174,13 @@ Home - Zachify
         </div>
         {% endfor %}
         {% else %}
-            <div class="empty-message">
-                <p>No featured products are available yet. Add products through the admin panel to display them here.</p>
+            <div class="empty-message" style="grid-column: 1 / -1; text-align: center; padding: 48px 24px;">
+                <div style="font-size: 38px; margin-bottom: 12px;">🛍️</div>
+                <h3 style="color: #ffffff; margin-bottom: 8px;">Our Catalogue is Coming Soon</h3>
+                <p style="color: #94a3b8; max-width: 520px; margin: 0 auto;">We are currently curating new products for you. Please check back shortly!</p>
+                {% if current_user and current_user.is_admin %}
+                <a href="{{ url_for('admin_add_product') }}" class="shop-btn" style="display: inline-block; margin-top: 18px;">➕ Add Product in Admin</a>
+                {% endif %}
             </div>
         {% endif %}
     </div>

@@ -55,9 +55,20 @@
 {% endfor %}
 {% else %}
 <div class="empty-product-state">
+    {% if total_active_products is defined and total_active_products == 0 %}
+    <div class="empty-search-icon">🛍️</div>
+    <h3>No Products Available Yet</h3>
+    <p>Our product catalogue is currently empty while we prepare new arrivals. Please check back soon!</p>
+    {% if current_user and current_user.is_admin %}
+    <a href="{{ url_for('admin_add_product') }}" class="clear-filters-btn" style="margin-top: 16px; display: inline-flex;">➕ Add Your First Product</a>
+    {% else %}
+    <a href="{{ url_for('home') }}" class="clear-filters-btn" style="margin-top: 16px; display: inline-flex;">Back to Home</a>
+    {% endif %}
+    {% else %}
     <div class="empty-search-icon">🔍</div>
     <h3>No products found</h3>
     <p>No products match your search or filter criteria. Try adjusting keywords, changing categories, or clearing price ranges.</p>
     <a href="{{ url_for('products') }}" class="clear-filters-btn" style="margin-top: 16px; display: inline-flex;">Clear Filters</a>
+    {% endif %}
 </div>
 {% endif %}
