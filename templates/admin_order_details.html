@@ -263,6 +263,20 @@ Order #{{ order.order_number }} Details - Zachify Admin
                 </div>
 
                 <div style="padding: 16px;">
+                    {% set missing_fulfillments = order.items|selectattr('fulfillment', 'none')|list %}
+                    {% if missing_fulfillments %}
+                    <div style="margin-bottom: 16px; padding: 12px 16px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                        <span style="font-size: 13px; color: #fde68a;">
+                            ⚠️ {{ missing_fulfillments|length }} item(s) in this legacy order do not have fulfillment records yet.
+                        </span>
+                        <form method="POST" action="{{ url_for('admin_init_order_fulfillments', order_id=order.id) }}" style="margin: 0;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" id="initFulfillmentsBtn" class="quick-btn" style="padding: 6px 14px; font-size: 12px; background: rgba(245, 158, 11, 0.22); color: #fef3c7; border: 1px solid rgba(245, 158, 11, 0.5); font-weight: 700; cursor: pointer;">
+                                ⚡ Initialize Fulfillment Records
+                            </button>
+                        </form>
+                    </div>
+                    {% endif %}
                     {% for item in order.items %}
                     {% set ful = item.fulfillment %}
                     {% set meesho_url = (ful.supplier_product_url if ful and ful.supplier_product_url else (item.product.source_product_url if item.product else None)) %}
@@ -279,12 +293,14 @@ Order #{{ order.order_number }} Details - Zachify Admin
                             </div>
 
                             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                {% if ful %}
                                 <form method="POST" action="{{ url_for('admin_mark_fulfillment_ordered', order_id=order.id, fulfillment_id=ful.id) }}" style="display: inline-block; margin: 0;">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(168, 85, 247, 0.22); color: #f3e8ff; border: 1px solid rgba(168, 85, 247, 0.5); font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="One-click Mark as Ordered on Meesho">
                                         📦 Mark as Ordered
                                     </button>
                                 </form>
+                                {% endif %}
 
                                 {% if meesho_url %}
                                     <a href="{{ meesho_url }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(236, 72, 153, 0.15); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.35); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
@@ -332,6 +348,7 @@ Order #{{ order.order_number }} Details - Zachify Admin
                         <form method="POST" action="{{ url_for('admin_update_fulfillment', order_id=order.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="fulfillment_id" value="{{ ful.id if ful else '' }}">
+                            <input type="hidden" name="order_item_id" value="{{ item.id }}">
 
                             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px;">
                                 <div>
@@ -481,11 +498,11 @@ Order #{{ order.order_number }} Details - Zachify Admin
                         <span class="admin-info-label">Payment Screenshot</span>
                         {% if order.payment_screenshot %}
                             <div style="display: flex; align-items: center; gap: 12px; margin-top: 4px;">
-                                <a href="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" target="_blank" rel="noopener noreferrer" style="display: block; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,0.2); width: 80px; height: 80px; background: #000;">
-                                    <img src="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" alt="Payment Screenshot" style="width: 100%; height: 100%; object-fit: cover;">
+                                <a href="{{ url_for('admin_payment_screenshot', order_id=order.id) }}" target="_blank" rel="noopener noreferrer" style="display: block; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,0.2); width: 80px; height: 80px; background: #000;">
+                                    <img src="{{ url_for('admin_payment_screenshot', order_id=order.id) }}" alt="Payment Screenshot" style="width: 100%; height: 100%; object-fit: cover;">
                                 </a>
                                 <div>
-                                    <a href="{{ url_for('static', filename='uploads/payments/' + order.payment_screenshot) }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 6px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
+                                    <a href="{{ url_for('admin_payment_screenshot', order_id=order.id) }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="padding: 6px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
                                         🔍 View Full Screenshot
                                     </a>
                                     <small style="display: block; color: #94a3b8; font-size: 11px; margin-top: 4px;">Click to view customer uploaded proof</small>

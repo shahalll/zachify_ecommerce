@@ -1,4 +1,26 @@
+# Virtual environments
 venv/
+.venv/
+
+# Python artifacts
 __pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
+.coverage
+
+# Environment & secrets
 .env
+.env.*
+!.env.example
+
+# Local SQLite databases & instance data
+*.db
+*.sqlite
+*.sqlite3
+instance/
+
+# Uploaded media & test artifacts
+static/uploads/payments/
+static/uploads/qr/
+static/images/products/

@@ -347,7 +347,7 @@ class MeeshoFulfillmentTests(unittest.TestCase):
         self.assertIn("https://www.meesho.com/s/p/silk-saree-101", html)
         self.assertIn('target="_blank"', html)
 
-    # 15. Existing orders without fulfillment records are automatically backfilled and work
+    # 15. Existing orders without fulfillment records stay read-only on GET and backfill via controlled POST
     def test_existing_orders_without_fulfillments_backfilled(self):
         with ecommerce_app.app.app_context():
             legacy_order = ecommerce_app.Order(
@@ -376,6 +376,17 @@ class MeeshoFulfillmentTests(unittest.TestCase):
         self.login_admin()
         res = self.client.get(f"/admin/order/{legacy_order_id}")
         self.assertEqual(res.status_code, 200)
+        self.assertIn(b"Initialize Fulfillment Records", res.data)
+
+        # GET must NOT modify database records
+        with ecommerce_app.app.app_context():
+            lo = ecommerce_app.db.session.get(ecommerce_app.Order, legacy_order_id)
+            self.assertEqual(len(lo.fulfillments), 0)
+
+        # Controlled POST initializes missing fulfillment records without duplicates
+        res_init = self.client.post(f"/admin/order/{legacy_order_id}/fulfillment/init", follow_redirects=True)
+        self.assertEqual(res_init.status_code, 200)
+        self.client.post(f"/admin/order/{legacy_order_id}/fulfillment/init", follow_redirects=True)
 
         with ecommerce_app.app.app_context():
             lo = ecommerce_app.db.session.get(ecommerce_app.Order, legacy_order_id)

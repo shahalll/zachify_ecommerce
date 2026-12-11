@@ -83,7 +83,7 @@ Admin Dashboard - Zachify
             </a>
         </div>
 
-        <form action="{{ url_for('admin') }}" method="POST">
+        <form action="{{ url_for('admin') }}" method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="product-form-grid">
                 <div>
@@ -115,8 +115,12 @@ Admin Dashboard - Zachify
                     <input type="url" name="source_product_url" placeholder="https://www.meesho.com/...">
                 </div>
                 <div class="form-group-full">
-                    <label class="form-field-label">Image Filename / URL *</label>
-                    <input type="text" name="image" placeholder="e.g. laptop.jpg or image URL" required>
+                    <label class="form-field-label">Image Filename / URL (or upload file below)</label>
+                    <input type="text" name="image" id="dashImageInput" placeholder="e.g. laptop.jpg or image URL">
+                </div>
+                <div class="form-group-full">
+                    <label class="form-field-label">Or Upload Product Image (PNG, JPG, JPEG, WebP)</label>
+                    <input type="file" name="product_image_file" accept="image/png, image/jpeg, image/jpg, image/webp">
                 </div>
                 <div class="form-group-full">
                     <label class="form-field-label">Description *</label>

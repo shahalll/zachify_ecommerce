@@ -1,46 +1,202 @@
 import os
 import re
 import secrets
+import time
 import uuid
 from functools import wraps
 from datetime import datetime
 from urllib.parse import quote, urlparse
 import click
+from dotenv import load_dotenv
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
+from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import or_, desc, func, text, inspect
 
-from flask import Flask, flash, render_template, request, redirect, session, url_for, jsonify, abort
+from flask import Flask, flash, render_template, request, redirect, session, url_for, jsonify, abort, send_from_directory, make_response
+
+load_dotenv()
+
 app = Flask(__name__)
+
+
+def normalize_database_url(raw_url):
+    """Normalizes Render/Neon PostgreSQL URLs for SQLAlchemy 2.0 + psycopg3, defaulting to local SQLite."""
+    if not raw_url or not str(raw_url).strip():
+        return "sqlite:///zachify.db"
+    url = str(raw_url).strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+def is_production_env():
+    return (
+        os.environ.get("FLASK_ENV", "").strip().lower() == "production"
+        or bool(os.environ.get("RENDER", "").strip())
+    )
+
 
 _env_secret_key = os.environ.get("SECRET_KEY", "").strip()
 if _env_secret_key:
     app.config["SECRET_KEY"] = _env_secret_key
-elif os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER"):
+elif is_production_env():
     raise RuntimeError("SECRET_KEY environment variable must be set in production.")
 else:
     # Ephemeral secret per dev process tree so no static secret is hardcoded in source.
     os.environ.setdefault("SECRET_KEY", secrets.token_hex(32))
     app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
 
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///zachify.db")
+_database_uri = normalize_database_url(os.environ.get("DATABASE_URL"))
+app.config["SQLALCHEMY_DATABASE_URI"] = _database_uri
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+if not _database_uri.startswith("sqlite"):
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8MB max upload
 app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-if os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER"):
+app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
+
+_cookie_secure_env = os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower()
+if _cookie_secure_env in ("1", "true", "yes"):
     app.config["SESSION_COOKIE_SECURE"] = True
+elif _cookie_secure_env in ("0", "false", "no"):
+    app.config["SESSION_COOKIE_SECURE"] = False
+elif is_production_env():
+    app.config["SESSION_COOKIE_SECURE"] = True
+    app.config["PREFERRED_URL_SCHEME"] = "https"
+
+if is_production_env() or os.environ.get("PROXY_FIX_ENABLED", "").strip().lower() in ("1", "true", "yes"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 csrf = CSRFProtect(app)
 
-PAYMENT_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "payments")
+PAYMENT_UPLOAD_FOLDER = os.path.join(app.instance_path, "private_uploads", "payments")
+LEGACY_PAYMENT_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "payments")
 QR_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "qr")
+PRODUCT_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "images", "products")
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
 os.makedirs(PAYMENT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(QR_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(PRODUCT_UPLOAD_FOLDER, exist_ok=True)
+
+
+def is_cloudinary_configured():
+    """Returns True when Cloudinary credentials are provided via CLOUDINARY_URL or individual keys."""
+    if os.environ.get("CLOUDINARY_URL", "").strip():
+        return True
+    return bool(
+        os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
+        and os.environ.get("CLOUDINARY_API_KEY", "").strip()
+        and os.environ.get("CLOUDINARY_API_SECRET", "").strip()
+    )
+
+
+def _configure_cloudinary():
+    import cloudinary
+    if os.environ.get("CLOUDINARY_URL", "").strip():
+        cloudinary.config(secure=True)
+    else:
+        cloudinary.config(
+            cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip(),
+            api_key=os.environ.get("CLOUDINARY_API_KEY", "").strip(),
+            api_secret=os.environ.get("CLOUDINARY_API_SECRET", "").strip(),
+            secure=True,
+        )
+    return cloudinary
+
+
+def upload_image_asset(file_storage, category):
+    """
+    Uploads an image to Cloudinary when configured, or stores it safely on local disk during development.
+    Payment screenshots use Cloudinary private delivery or private local storage (never public static URLs).
+    """
+    ext = file_storage.filename.rsplit(".", 1)[1].lower()
+    file_storage.stream.seek(0)
+
+    if category == "product":
+        prefix = "prod_"
+        folder = "zachify/products"
+        cld_type = "upload"
+        local_dir = PRODUCT_UPLOAD_FOLDER
+    elif category == "qr":
+        prefix = "upi_qr_"
+        folder = "zachify/qr"
+        cld_type = "upload"
+        local_dir = QR_UPLOAD_FOLDER
+    elif category == "payment":
+        prefix = "pay_scr_"
+        folder = "zachify/payments"
+        cld_type = "private"
+        local_dir = PAYMENT_UPLOAD_FOLDER
+    else:
+        raise ValueError(f"Unsupported upload category: {category}")
+
+    unique_name = f"{prefix}{uuid.uuid4().hex[:12]}"
+
+    if is_cloudinary_configured():
+        _configure_cloudinary()
+        import cloudinary.uploader
+        result = cloudinary.uploader.upload(
+            file_storage.stream,
+            folder=folder,
+            public_id=unique_name,
+            resource_type="image",
+            type=cld_type,
+            overwrite=False,
+        )
+        if category == "payment":
+            public_id = result.get("public_id") or f"{folder}/{unique_name}"
+            fmt = result.get("format") or ext
+            return f"cld_private:{public_id}.{fmt}"
+        return result["secure_url"]
+
+    filename = f"{unique_name}.{ext}"
+    os.makedirs(local_dir, exist_ok=True)
+    target_path = os.path.join(local_dir, filename)
+    file_storage.save(target_path)
+    if category == "product":
+        return f"products/{filename}"
+    return filename
+
+
+def delete_uploaded_asset(stored_ref, category):
+    """Best-effort cleanup if a DB commit rolls back after storing an upload."""
+    if not stored_ref:
+        return
+    try:
+        if stored_ref.startswith("cld_private:"):
+            if is_cloudinary_configured():
+                _configure_cloudinary()
+                import cloudinary.uploader
+                raw_id = stored_ref[len("cld_private:"):]
+                public_id = raw_id.rsplit(".", 1)[0] if "." in raw_id else raw_id
+                cloudinary.uploader.destroy(public_id, resource_type="image", type="private")
+            return
+        if stored_ref.startswith("http://") or stored_ref.startswith("https://"):
+            return
+        if category == "payment":
+            candidate = os.path.join(PAYMENT_UPLOAD_FOLDER, os.path.basename(stored_ref))
+            if os.path.exists(candidate):
+                os.remove(candidate)
+    except Exception:
+        pass
+
+
+@app.before_request
+def protect_private_static_paths():
+    """Blocks direct unauthenticated static HTTP access to legacy payment screenshots."""
+    if request.path.startswith("/static/uploads/payments/"):
+        abort(403)
 
 
 def is_allowed_image(filename):
@@ -122,9 +278,21 @@ def product_image_url(image_value):
     return url_for("static", filename=f"images/{val}")
 
 
+def qr_image_url(qr_value):
+    """Resolves local uploaded QR filenames and external/Cloudinary HTTPS QR URLs."""
+    if not qr_value:
+        return ""
+    val = str(qr_value).strip()
+    if val.startswith("http://") or val.startswith("https://") or val.startswith("/"):
+        return val
+    return url_for("static", filename=f"uploads/qr/{val}")
+
+
 app.jinja_env.globals["product_image_url"] = product_image_url
+app.jinja_env.globals["qr_image_url"] = qr_image_url
 
 db = SQLAlchemy(app)
+migrate = Migrate(app, db, render_as_batch=True)
 
 
 def configure_test_database(target_app=app, target_db=db, uri="sqlite:///:memory:"):
@@ -134,7 +302,9 @@ def configure_test_database(target_app=app, target_db=db, uri="sqlite:///:memory
 
     target_app.config["TESTING"] = True
     target_app.config["WTF_CSRF_ENABLED"] = False
+    target_app.config["SESSION_COOKIE_SECURE"] = False
     target_app.config["SQLALCHEMY_DATABASE_URI"] = uri
+    target_app.config.pop("SQLALCHEMY_ENGINE_OPTIONS", None)
 
     engine = create_engine(
         uri,
@@ -211,10 +381,14 @@ def admin_required(f):
 
 
 def migrate_sqlite_schema():
-    """Safely adds missing columns and tables to existing SQLite database without losing data."""
+    """Safely adds missing columns and tables to legacy local SQLite databases (skipped on PostgreSQL or Alembic-managed DBs)."""
     try:
+        if db.engine.dialect.name != "sqlite":
+            return
         inspector = inspect(db.engine)
         table_names = inspector.get_table_names()
+        if not table_names or "alembic_version" in table_names:
+            return
         with db.engine.connect() as conn:
             if "user" in table_names:
                 columns = [col["name"] for col in inspector.get_columns("user")]
@@ -341,7 +515,7 @@ class Product(db.Model):
 
     price = db.Column(db.Float, nullable=False)
 
-    image = db.Column(db.String(200), nullable=False)
+    image = db.Column(db.String(500), nullable=False)
 
     category = db.Column(db.String(100), nullable=False)
 
@@ -673,7 +847,7 @@ class OrderItem(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("product.id"), nullable=True)
     product_name = db.Column(db.String(200), nullable=False)
-    product_image = db.Column(db.String(200), nullable=False)
+    product_image = db.Column(db.String(500), nullable=False)
     quantity = db.Column(db.Integer, nullable=False, default=1)
     unit_price = db.Column(db.Float, nullable=False, default=0.0)
     total_price = db.Column(db.Float, nullable=False, default=0.0)
@@ -820,9 +994,15 @@ def seed_default_products():
 
 with app.app_context():
     try:
-        migrate_sqlite_schema()
-        ensure_default_admins()
+        if db.engine.dialect.name == "sqlite":
+            migrate_sqlite_schema()
+        inspector = inspect(db.engine)
+        if inspector.has_table("user"):
+            ensure_default_admins()
+        if inspector.has_table("payment_setting"):
+            PaymentSetting.get_settings()
     except Exception as e:
+        db.session.rollback()
         print(f"Auto-sync on load notice: {e}")
 
 @app.route("/dashboard", methods=["GET", "POST"])
@@ -1441,6 +1621,14 @@ def admin():
         source_price_raw = request.form.get("source_price", "").strip()
         is_active = request.form.get("is_active", "1") in ("1", "true", "True", "on", True, 1)
 
+        product_image_file = request.files.get("product_image_file")
+        if product_image_file and product_image_file.filename:
+            if not is_valid_image_upload(product_image_file):
+                flash("Invalid product image file. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
+                image = ""
+            else:
+                image = upload_image_asset(product_image_file, "product")
+
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
         else:
@@ -1581,6 +1769,13 @@ def admin_add_product():
         source_product_url = request.form.get("source_product_url", "").strip()
         source_price_raw = request.form.get("source_price", "").strip()
         is_active = request.form.get("is_active") in ("1", "true", "True", "on", True, 1)
+
+        product_image_file = request.files.get("product_image_file")
+        if product_image_file and product_image_file.filename:
+            if not is_valid_image_upload(product_image_file):
+                flash("Invalid product image file. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
+                return render_template("admin_add_product.html", categories=categories, form_data=request.form)
+            image = upload_image_asset(product_image_file, "product")
 
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
@@ -1724,10 +1919,7 @@ def admin_payment_settings():
             if not is_valid_image_upload(qr_file):
                 flash("Invalid image format for QR code. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
                 return render_template("admin_payment_settings.html", settings=settings)
-            ext = qr_file.filename.rsplit(".", 1)[1].lower()
-            new_qr_filename = f"upi_qr_{uuid.uuid4().hex[:10]}.{ext}"
-            qr_file.save(os.path.join(QR_UPLOAD_FOLDER, new_qr_filename))
-            settings.upi_qr_image = new_qr_filename
+            settings.upi_qr_image = upload_image_asset(qr_file, "qr")
 
         settings.upi_id = upi_id
         settings.upi_instructions = upi_instructions
@@ -1764,7 +1956,6 @@ def admin_payment_settings():
 @admin_required
 def admin_order_details(order_id):
     order = Order.query.get_or_404(order_id)
-    ensure_order_fulfillments(order)
 
     allowed_statuses = [
         "Pending",
@@ -1827,15 +2018,57 @@ def admin_order_details(order_id):
     )
 
 
+@app.route("/admin/order/<int:order_id>/fulfillment/init", methods=["POST"])
+@admin_required
+def admin_init_order_fulfillments(order_id):
+    """Controlled POST action to initialize missing OrderFulfillment records for legacy orders."""
+    order = Order.query.get_or_404(order_id)
+    before_count = OrderFulfillment.query.filter_by(order_id=order.id).count()
+    ensure_order_fulfillments(order)
+    after_count = OrderFulfillment.query.filter_by(order_id=order.id).count()
+    created_count = max(0, after_count - before_count)
+    if created_count > 0:
+        flash(f"Initialized {created_count} fulfillment record(s) for Order #{order.order_number}.", "success")
+    else:
+        flash(f"All fulfillment records for Order #{order.order_number} are already initialized.", "info")
+    return redirect(url_for("admin_order_details", order_id=order.id))
+
+
 @app.route("/admin/order/<int:order_id>/fulfillment", methods=["POST"])
 @admin_required
 def admin_update_fulfillment(order_id):
     order = Order.query.get_or_404(order_id)
     fulfillment_id = request.form.get("fulfillment_id", type=int)
+    order_item_id = request.form.get("order_item_id", type=int)
 
     fulfillment = None
     if fulfillment_id:
         fulfillment = OrderFulfillment.query.filter_by(id=fulfillment_id, order_id=order.id).first()
+    elif order_item_id:
+        order_item = OrderItem.query.filter_by(id=order_item_id, order_id=order.id).first()
+        if order_item:
+            fulfillment = OrderFulfillment.query.filter_by(order_item_id=order_item.id, order_id=order.id).first()
+            if not fulfillment:
+                source_url = None
+                source_cost = None
+                supplier_name = "Meesho"
+                if order_item.product_id:
+                    prod = db.session.get(Product, order_item.product_id)
+                    if prod:
+                        source_url = prod.source_product_url
+                        source_cost = prod.source_price
+                        supplier_name = prod.source_platform or "Meesho"
+                fulfillment = OrderFulfillment(
+                    order_id=order.id,
+                    order_item_id=order_item.id,
+                    product_name=order_item.product_name,
+                    supplier=supplier_name,
+                    supplier_product_url=source_url,
+                    supplier_unit_cost=source_cost,
+                    fulfillment_status="Not Ordered",
+                )
+                db.session.add(fulfillment)
+                db.session.flush()
 
     if not fulfillment:
         flash("Fulfillment record not found for this order.", "danger")
@@ -1956,6 +2189,52 @@ def admin_mark_fulfillment_ordered(order_id, fulfillment_id):
     db.session.commit()
     flash(f"Item '{fulfillment.product_name or 'Product'}' marked as 'Ordered on Meesho'!", "success")
     return redirect(url_for("admin_order_details", order_id=order.id))
+
+
+@app.route("/admin/order/<int:order_id>/payment-screenshot")
+@admin_required
+def admin_payment_screenshot(order_id):
+    """Serves private payment verification screenshots exclusively to authenticated admins."""
+    order = Order.query.get_or_404(order_id)
+    ref = order.payment_screenshot
+    if not ref:
+        abort(404)
+
+    if ref.startswith("cld_private:"):
+        if not is_cloudinary_configured():
+            abort(503)
+        _configure_cloudinary()
+        import cloudinary.utils
+        raw_id = ref[len("cld_private:"):]
+        if "." in raw_id:
+            public_id, ext = raw_id.rsplit(".", 1)
+        else:
+            public_id, ext = raw_id, "jpg"
+        signed_url = cloudinary.utils.private_download_url(
+            public_id,
+            ext,
+            resource_type="image",
+            expires_at=int(time.time()) + 300,
+        )
+        resp = make_response(redirect(signed_url))
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+
+    if ref.startswith("http://") or ref.startswith("https://"):
+        resp = make_response(redirect(ref))
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+
+    safe_name = secure_filename(os.path.basename(ref))
+    if not safe_name:
+        abort(404)
+    for folder in (PAYMENT_UPLOAD_FOLDER, LEGACY_PAYMENT_UPLOAD_FOLDER):
+        candidate = os.path.join(folder, safe_name)
+        if os.path.isfile(candidate):
+            resp = make_response(send_from_directory(folder, safe_name))
+            resp.headers["Cache-Control"] = "no-store, private"
+            return resp
+    abort(404)
 
 
 @app.route("/admin/order/<int:order_id>/verify-payment", methods=["POST"])
@@ -2295,11 +2574,10 @@ def checkout():
                 payment_settings=payment_settings,
             )
 
-        # Validate payment screenshot upload in memory before any disk write
+        # Validate payment screenshot upload in memory before any storage write
         saved_screenshot = None
-        screenshot_target_path = None
-        screenshot_written = False
         screenshot_file = request.files.get("payment_screenshot")
+        has_valid_upi_screenshot = False
         if screenshot_file and screenshot_file.filename:
             if not is_valid_image_upload(screenshot_file):
                 flash("Invalid screenshot image format. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
@@ -2317,9 +2595,7 @@ def checkout():
                     payment_settings=payment_settings,
                 )
             if payment_method == "UPI":
-                ext = screenshot_file.filename.rsplit(".", 1)[1].lower()
-                saved_screenshot = f"pay_scr_{uuid.uuid4().hex[:12]}.{ext}"
-                screenshot_target_path = os.path.join(PAYMENT_UPLOAD_FOLDER, saved_screenshot)
+                has_valid_upi_screenshot = True
 
         # Atomic Transaction for Order Creation & Stock Deduction
         try:
@@ -2386,7 +2662,7 @@ def checkout():
                 payment_method=payment_method,
                 payment_status=payment_status,
                 payment_reference=(payment_reference or None) if payment_method == "UPI" else None,
-                payment_screenshot=saved_screenshot,
+                payment_screenshot=None,
             )
 
             db.session.add(order)
@@ -2423,11 +2699,10 @@ def checkout():
                 # Deduct inventory safely
                 prod.stock = max(0, prod.stock - qty)
 
-            # Save validated screenshot only after all order validations pass
-            if screenshot_target_path and screenshot_file:
-                screenshot_file.stream.seek(0)
-                screenshot_file.save(screenshot_target_path)
-                screenshot_written = True
+            # Store validated screenshot only after all order validations pass
+            if has_valid_upi_screenshot and screenshot_file:
+                saved_screenshot = upload_image_asset(screenshot_file, "payment")
+                order.payment_screenshot = saved_screenshot
 
             # 4. Commit atomic transaction
             db.session.commit()
@@ -2441,11 +2716,7 @@ def checkout():
 
         except Exception as e:
             db.session.rollback()
-            if screenshot_written and screenshot_target_path and os.path.exists(screenshot_target_path):
-                try:
-                    os.remove(screenshot_target_path)
-                except OSError:
-                    pass
+            delete_uploaded_asset(saved_screenshot, "payment")
             print(f"Checkout transaction error: {e}")
             flash("An unexpected error occurred while placing your order. Please try again.", "danger")
             return redirect(url_for("checkout"))
@@ -2676,6 +2947,13 @@ def edit_product(id):
         source_price_raw = request.form.get("source_price", "").strip()
         is_active = request.form.get("is_active") in ("1", "true", "True", "on", True, 1)
 
+        product_image_file = request.files.get("product_image_file")
+        if product_image_file and product_image_file.filename:
+            if not is_valid_image_upload(product_image_file):
+                flash("Invalid product image file. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
+                return render_template("edit_product.html", product=product, categories=categories)
+            image = upload_image_asset(product_image_file, "product")
+
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
             return render_template("edit_product.html", product=product, categories=categories)
@@ -2736,6 +3014,15 @@ def clear_cart():
     session.modified = True
     flash("Your cart has been cleared.", "info")
     return redirect(request.referrer or url_for("cart"))
+
+
+@app.cli.command("bootstrap")
+def bootstrap_cli():
+    """Idempotently initialize default payment settings, optional env admin, and default products."""
+    ensure_default_admins()
+    PaymentSetting.get_settings()
+    seed_default_products()
+    click.echo("Zachify bootstrap completed.")
 
 
 @app.cli.command("make-admin")

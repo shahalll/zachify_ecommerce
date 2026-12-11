@@ -463,6 +463,72 @@ class Phase2MeeshoFulfillmentTests(unittest.TestCase):
             403,
         )
 
+    # 12. Part A Cleanup: GET /admin/order/<id> never mutates DB; POST init is authorized, CSRF-protected, and idempotent
+    def test_admin_order_details_get_is_readonly_and_post_init_works(self):
+        with ecommerce_app.app.app_context():
+            legacy_order = ecommerce_app.Order(
+                user_id=self.customer_id,
+                order_number="ZACH-LEGACY-RO",
+                status="Pending",
+                total_amount=1299.0,
+            )
+            ecommerce_app.db.session.add(legacy_order)
+            ecommerce_app.db.session.flush()
+            item = ecommerce_app.OrderItem(
+                order_id=legacy_order.id,
+                product_id=self.prod1_id,
+                product_name="Meesho Silk Kurta",
+                product_image="shoe.jpg",
+                quantity=1,
+                unit_price=1299.0,
+                total_price=1299.0,
+            )
+            ecommerce_app.db.session.add(item)
+            ecommerce_app.db.session.commit()
+            legacy_id = legacy_order.id
+            legacy_item_id = item.id
+
+        # Guest & customer cannot call POST /fulfillment/init
+        self.assertEqual(self.client.post(f"/admin/order/{legacy_id}/fulfillment/init").status_code, 302)
+        self.login_customer()
+        self.assertEqual(self.client.post(f"/admin/order/{legacy_id}/fulfillment/init").status_code, 403)
+
+        # Admin GET /admin/order/<id> renders cleanly without writing DB records
+        self.login_admin()
+        res_get = self.client.get(f"/admin/order/{legacy_id}")
+        self.assertEqual(res_get.status_code, 200)
+        self.assertIn(b"Initialize Fulfillment Records", res_get.data)
+        with ecommerce_app.app.app_context():
+            self.assertEqual(ecommerce_app.OrderFulfillment.query.filter_by(order_id=legacy_id).count(), 0)
+
+        # GET on /fulfillment/init is disallowed
+        self.assertEqual(self.client.get(f"/admin/order/{legacy_id}/fulfillment/init").status_code, 405)
+
+        # CSRF enforced on /fulfillment/init
+        ecommerce_app.app.config["WTF_CSRF_ENABLED"] = True
+        try:
+            self.assertEqual(self.client.post(f"/admin/order/{legacy_id}/fulfillment/init").status_code, 400)
+        finally:
+            ecommerce_app.app.config["WTF_CSRF_ENABLED"] = False
+
+        # Saving fulfillment directly via order_item_id creates exactly 1 fulfillment record
+        res_save = self.client.post(
+            f"/admin/order/{legacy_id}/fulfillment",
+            data={
+                "order_item_id": legacy_item_id,
+                "supplier": "Meesho",
+                "supplier_order_id": "MSH-LEGACY-OK",
+                "fulfillment_status": "Ordered on Meesho",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(res_save.status_code, 200)
+        self.client.post(f"/admin/order/{legacy_id}/fulfillment/init", follow_redirects=True)
+        with ecommerce_app.app.app_context():
+            fulfillments = ecommerce_app.OrderFulfillment.query.filter_by(order_id=legacy_id).all()
+            self.assertEqual(len(fulfillments), 1)
+            self.assertEqual(fulfillments[0].supplier_order_id, "MSH-LEGACY-OK")
+
 
 if __name__ == "__main__":
     unittest.main()

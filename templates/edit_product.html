@@ -41,7 +41,7 @@ Edit Product - {{ product.name }} - Zachify Admin
     </div>
 
     <div class="admin-form-card">
-        <form method="POST">
+        <form method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="product-form-grid">
@@ -161,6 +161,10 @@ Edit Product - {{ product.name }} - Zachify Admin
                 <div class="form-group-full">
                     <label class="form-field-label">Image Filename / URL *</label>
                     <input type="text" name="image" id="editProductImageInput" value="{{ product.image }}" placeholder="Image Filename or URL" required>
+                    <div style="margin-top: 10px;">
+                        <label class="form-field-label">Or Upload New Product Image (replaces above on save)</label>
+                        <input type="file" name="product_image_file" accept="image/png, image/jpeg, image/jpg, image/webp" style="padding: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #cbd5e1; width: 100%; cursor: pointer;">
+                    </div>
                     <div class="image-preview-box" id="editImagePreviewContainer">
                         <img
                             id="editImagePreviewImg"

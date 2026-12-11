@@ -96,7 +96,7 @@ Checkout - Zachify
                         <!-- QR Code Container -->
                         {% if payment_settings.upi_qr_image %}
                         <div style="text-align: center; background: #ffffff; padding: 10px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); max-width: 160px; flex-shrink: 0;">
-                            <img src="{{ url_for('static', filename='uploads/qr/' + payment_settings.upi_qr_image) }}" alt="Scan UPI QR Code" style="width: 140px; height: 140px; object-fit: contain; display: block; margin: 0 auto;">
+                            <img src="{{ qr_image_url(payment_settings.upi_qr_image) }}" alt="Scan UPI QR Code" style="width: 140px; height: 140px; object-fit: contain; display: block; margin: 0 auto;">
                             <span style="font-size: 11px; font-weight: 700; color: #1e293b; display: block; margin-top: 6px;">SCAN TO PAY</span>
                         </div>
                         {% endif %}
