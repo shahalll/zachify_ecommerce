@@ -32,8 +32,12 @@ Order #{{ order.order_number }} - Zachify
             </div>
             <div class="order-info-list">
                 <div class="order-info-row">
-                    <span>Fulfillment Status</span>
+                    <span>Order Status</span>
                     <strong class="status-badge {{ order.status|lower }}">{{ order.status }}</strong>
+                </div>
+                <div class="order-info-row">
+                    <span>Delivery Progress</span>
+                    <strong class="status-badge" style="background: rgba(139, 92, 246, 0.15); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.3);">{{ order.customer_fulfillment_label }}</strong>
                 </div>
                 <div class="order-info-row">
                     <span>Payment Method</span>
@@ -48,6 +52,8 @@ Order #{{ order.order_number }} - Zachify
                             <span style="color: #34d399; font-weight: 700;">✓ Paid</span>
                         {% elif order.payment_status == 'Failed' %}
                             <span style="color: #f87171; font-weight: 700;">✕ Payment Failed</span>
+                        {% elif order.is_cod and order.payment_status == 'Pending' %}
+                            <span style="color: #38bdf8; font-weight: 700;">💵 Pay on Delivery</span>
                         {% else %}
                             <span style="color: #cbd5e1;">{{ order.payment_status or 'Pending' }}</span>
                         {% endif %}
@@ -106,47 +112,79 @@ Order #{{ order.order_number }} - Zachify
 
     <!-- Order Progress Stepper Card -->
     {% set is_paid = (order.payment_status == 'Paid') %}
+    {% set is_cod = order.is_cod %}
     {% set eff_ful = order.effective_fulfillment_status %}
     {% set ord_status = order.status %}
+    {% set is_cancelled = (ord_status == 'Cancelled' or eff_ful == 'Cancelled') %}
+    {% set is_returned = (eff_ful in ['Return Requested', 'Returned']) %}
     {% set step1_done = true %}
-    {% set step2_done = is_paid %}
-    {% set step3_done = (eff_ful in ['Ordered on Meesho', 'Shipped', 'Out for Delivery', 'Delivered']) or (ord_status in ['Processing', 'Packed', 'Shipped', 'Delivered']) %}
-    {% set step4_done = (eff_ful in ['Out for Delivery', 'Delivered']) or (ord_status == 'Delivered') %}
-    {% set step4_active = (eff_ful == 'Shipped' or ord_status == 'Shipped') and not step4_done %}
-    {% set step5_done = (eff_ful == 'Delivered' or ord_status == 'Delivered') %}
-    {% set step5_active = (eff_ful == 'Out for Delivery') and not step5_done %}
-    {% set step6_done = (eff_ful == 'Delivered' or ord_status == 'Delivered') %}
+    {% set step2_done = is_paid or (is_cod and not is_cancelled and order.payment_status != 'Failed') %}
+    {% set step3_done = (not is_cancelled) and ((eff_ful in ['Ordered on Meesho', 'Partially Shipped', 'Shipped', 'Out for Delivery', 'Partially Delivered', 'Delivered']) or (ord_status in ['Processing', 'Packed', 'Shipped', 'Delivered'])) %}
+    {% set step4_done = (not is_cancelled) and ((eff_ful in ['Out for Delivery', 'Delivered']) or (ord_status == 'Delivered')) %}
+    {% set step4_active = (not is_cancelled) and (eff_ful in ['Shipped', 'Partially Shipped', 'Partially Delivered'] or ord_status == 'Shipped') and not step4_done %}
+    {% set step5_done = (not is_cancelled) and (eff_ful == 'Delivered' or ord_status == 'Delivered') %}
+    {% set step5_active = (not is_cancelled) and (eff_ful == 'Out for Delivery') and not step5_done %}
+    {% set step6_done = (not is_cancelled) and (eff_ful == 'Delivered' or ord_status == 'Delivered') %}
 
     <div class="order-card" style="margin-top: 24px;">
-        <div class="order-card-header">
+        <div class="order-card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <h3>🚚 Delivery Progress</h3>
+            <span class="status-badge" style="font-size: 12px; padding: 4px 12px; background: rgba(139, 92, 246, 0.15); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.3);">
+                {{ order.customer_fulfillment_label }}
+            </span>
         </div>
+
+        {% if is_cancelled %}
+        <div style="margin: 12px 0; padding: 14px 18px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; color: #fca5a5; font-size: 14px; font-weight: 600;">
+            ✕ Order Cancelled &mdash; This order has been cancelled and will not be dispatched.
+        </div>
+        {% elif is_returned %}
+        <div style="margin: 12px 0; padding: 14px 18px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 10px; color: #fde68a; font-size: 14px; font-weight: 600;">
+            ↩️ {{ order.customer_fulfillment_label }} &mdash; Return handling is in progress for this order.
+        </div>
+        {% elif eff_ful == 'Partially Shipped' %}
+        <div style="margin: 12px 0; padding: 12px 16px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; color: #bae6fd; font-size: 13px; font-weight: 600;">
+            📦 Partially Shipped &mdash; One or more items have been dispatched while remaining items are being prepared.
+        </div>
+        {% elif eff_ful == 'Partially Delivered' %}
+        <div style="margin: 12px 0; padding: 12px 16px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; color: #a7f3d0; font-size: 13px; font-weight: 600;">
+            📬 Partially Delivered &mdash; Some items have been delivered and remaining items are still in progress.
+        </div>
+        {% endif %}
 
         <div style="padding: 20px 10px;">
             <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
                 <!-- Step 1: Order Placed -->
                 <div style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 90px; text-align: center;">
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: #10b981; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
-                        ✓
+                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if is_cancelled %}#ef4444{% else %}#10b981{% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
+                        {% if is_cancelled %}✕{% else %}✓{% endif %}
                     </div>
-                    <span style="font-size: 13px; font-weight: 600; color: #ffffff;">Order Placed</span>
+                    <span style="font-size: 13px; font-weight: 600; color: #ffffff;">{% if is_cancelled %}Cancelled{% else %}Order Placed{% endif %}</span>
                     <small style="color: #94a3b8; font-size: 11px;">{{ order.created_at.strftime("%d %b") }}</small>
                 </div>
 
-                <!-- Step 2: Payment Confirmed -->
+                <!-- Step 2: Payment / COD Confirmation -->
                 <div style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 90px; text-align: center;">
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step2_done %}#10b981{% elif order.payment_status == 'Verification Required' %}#f59e0b{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
-                        {% if step2_done %}✓{% elif order.payment_status == 'Verification Required' %}⏳{% else %}2{% endif %}
+                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if is_cancelled %}rgba(255,255,255,0.08){% elif step2_done %}#10b981{% elif order.payment_status == 'Verification Required' %}#f59e0b{% elif order.payment_status == 'Failed' %}#ef4444{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
+                        {% if is_cancelled %}—{% elif step2_done %}✓{% elif order.payment_status == 'Verification Required' %}⏳{% elif order.payment_status == 'Failed' %}✕{% else %}2{% endif %}
                     </div>
-                    <span style="font-size: 13px; font-weight: 600; color: {% if step2_done %}#ffffff{% else %}#94a3b8{% endif %};">Payment Confirmed</span>
+                    <span style="font-size: 13px; font-weight: 600; color: {% if step2_done and not is_cancelled %}#ffffff{% else %}#94a3b8{% endif %};">
+                        {% if is_cod %}Cash on Delivery{% else %}Payment Confirmed{% endif %}
+                    </span>
                     <small style="color: #94a3b8; font-size: 11px;">
-                        {% if step2_done %}Confirmed{% elif order.payment_status == 'Verification Required' %}Verifying{% else %}Pending{% endif %}
+                        {% if is_cancelled %}
+                            Cancelled
+                        {% elif is_cod %}
+                            {% if is_paid %}Paid on Delivery{% elif order.payment_status == 'Failed' %}Failed{% else %}Pay on Delivery{% endif %}
+                        {% else %}
+                            {% if step2_done %}Confirmed{% elif order.payment_status == 'Verification Required' %}Verifying{% elif order.payment_status == 'Failed' %}Failed{% else %}Pending{% endif %}
+                        {% endif %}
                     </small>
                 </div>
 
                 <!-- Step 3: Order Processing -->
                 <div style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 90px; text-align: center;">
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step3_done %}#10b981{% elif step2_done %}#8b5cf6{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
+                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step3_done %}#10b981{% elif step2_done and not is_cancelled %}#8b5cf6{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
                         {% if step3_done %}✓{% else %}3{% endif %}
                     </div>
                     <span style="font-size: 13px; font-weight: 600; color: {% if step3_done %}#ffffff{% else %}#94a3b8{% endif %};">Order Processing</span>
@@ -160,9 +198,11 @@ Order #{{ order.order_number }} - Zachify
                     <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step4_done %}#10b981{% elif step4_active %}#0ea5e9{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
                         {% if step4_done %}✓{% elif step4_active %}●{% else %}4{% endif %}
                     </div>
-                    <span style="font-size: 13px; font-weight: 600; color: {% if step4_done or step4_active %}#ffffff{% else %}#94a3b8{% endif %};">Shipped</span>
+                    <span style="font-size: 13px; font-weight: 600; color: {% if step4_done or step4_active %}#ffffff{% else %}#94a3b8{% endif %};">
+                        {% if eff_ful == 'Partially Shipped' %}Partially Shipped{% else %}Shipped{% endif %}
+                    </span>
                     <small style="color: #94a3b8; font-size: 11px;">
-                        {% if step4_done %}Dispatched{% elif step4_active %}In Transit{% else %}Upcoming{% endif %}
+                        {% if step4_done %}Dispatched{% elif eff_ful == 'Partially Shipped' %}Partial Dispatch{% elif step4_active %}In Transit{% else %}Upcoming{% endif %}
                     </small>
                 </div>
 
@@ -179,42 +219,64 @@ Order #{{ order.order_number }} - Zachify
 
                 <!-- Step 6: Delivered -->
                 <div style="display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 90px; text-align: center;">
-                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step6_done %}#10b981{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
-                        {% if step6_done %}✓{% else %}6{% endif %}
+                    <div style="width: 36px; height: 36px; border-radius: 50%; background: {% if step6_done %}#10b981{% elif eff_ful == 'Partially Delivered' %}#0ea5e9{% else %}rgba(255,255,255,0.1){% endif %}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 8px;">
+                        {% if step6_done %}✓{% elif eff_ful == 'Partially Delivered' %}●{% else %}6{% endif %}
                     </div>
-                    <span style="font-size: 13px; font-weight: 600; color: {% if step6_done %}#ffffff{% else %}#94a3b8{% endif %};">Delivered</span>
+                    <span style="font-size: 13px; font-weight: 600; color: {% if step6_done or eff_ful == 'Partially Delivered' %}#ffffff{% else %}#94a3b8{% endif %};">
+                        {% if eff_ful == 'Partially Delivered' %}Partially Delivered{% else %}Delivered{% endif %}
+                    </span>
                     <small style="color: #94a3b8; font-size: 11px;">
-                        {% if step6_done %}Received{% else %}Pending{% endif %}
+                        {% if step6_done %}Received{% elif eff_ful == 'Partially Delivered' %}Partial Delivery{% else %}Pending{% endif %}
                     </small>
                 </div>
             </div>
         </div>
 
-        <!-- Shipment Tracking Details (Customer Safe) -->
-        {% set tracking_info = order.primary_tracking_info %}
-        {% if tracking_info and (tracking_info.tracking_number or tracking_info.courier_name or tracking_info.tracking_url) %}
-        <div style="margin-top: 14px; padding: 14px 18px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-                <div style="font-size: 12px; color: #38bdf8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">
-                    🚚 Courier &amp; Tracking Information
-                </div>
-                {% if tracking_info.courier_name %}
-                    <div style="color: #ffffff; font-weight: 600; font-size: 14px;">
-                        Courier Partner: <span style="color: #c4b5fd;">{{ tracking_info.courier_name }}</span>
-                    </div>
-                {% endif %}
-                {% if tracking_info.tracking_number %}
-                    <div style="color: #cbd5e1; font-size: 13px;">
-                        Tracking / AWB: <span style="font-family: monospace; color: #ffffff; font-weight: 700;">{{ tracking_info.tracking_number }}</span>
-                    </div>
-                {% endif %}
+        <!-- Individual Shipment Tracking Cards (Customer Safe) -->
+        {% set shipments = order.customer_shipments %}
+        {% set tracked_shipments = shipments|selectattr('has_tracking')|list %}
+        {% if shipments and (tracked_shipments|length > 0 or shipments|length > 1) %}
+        <div style="margin-top: 14px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 12px; color: #38bdf8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">
+                🚚 Courier &amp; Tracking Information ({% if tracked_shipments %}{{ tracked_shipments|length }}{% else %}{{ shipments|length }}{% endif %} {% if (tracked_shipments|length if tracked_shipments else shipments|length) == 1 %}Shipment{% else %}Shipments{% endif %})
             </div>
 
-            {% if tracking_info.tracking_url %}
-                <a href="{{ tracking_info.tracking_url }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); text-decoration: none; padding: 8px 16px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
-                    📦 Track Shipment ↗
-                </a>
+            {% for shipment in shipments %}
+            {% if shipment.has_tracking or shipments|length > 1 %}
+            <div class="customer-shipment-card" style="padding: 14px 18px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; flex-direction: column; gap: 4px;">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span style="color: #ffffff; font-weight: 700; font-size: 14px;">{{ shipment.product_name }}</span>
+                        <span style="color: #94a3b8; font-size: 12px;">(Qty: {{ shipment.quantity }})</span>
+                        <span class="status-badge" style="font-size: 11px; padding: 2px 8px; background: rgba(139, 92, 246, 0.18); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.35);">
+                            {{ shipment.status }}
+                        </span>
+                    </div>
+                    {% if shipment.courier_name %}
+                        <div style="color: #ffffff; font-weight: 600; font-size: 13px;">
+                            Courier Partner: <span style="color: #c4b5fd;">{{ shipment.courier_name }}</span>
+                        </div>
+                    {% endif %}
+                    {% if shipment.tracking_number %}
+                        <div style="color: #cbd5e1; font-size: 13px;">
+                            Tracking / AWB: <span style="font-family: monospace; color: #ffffff; font-weight: 700;">{{ shipment.tracking_number }}</span>
+                        </div>
+                    {% endif %}
+                    {% if not shipment.has_tracking %}
+                        <div style="color: #94a3b8; font-size: 12px;">
+                            Tracking details will appear once dispatched.
+                        </div>
+                    {% endif %}
+                </div>
+
+                {% if shipment.tracking_url %}
+                    <a href="{{ shipment.tracking_url }}" target="_blank" rel="noopener noreferrer" class="quick-btn" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); text-decoration: none; padding: 8px 16px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+                        📦 Track Shipment ↗
+                    </a>
+                {% endif %}
+            </div>
             {% endif %}
+            {% endfor %}
         </div>
         {% endif %}
     </div>

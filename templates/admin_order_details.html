@@ -116,6 +116,13 @@ Order #{{ order.order_number }} Details - Zachify Admin
                         <button type="button" class="quick-btn" id="copyAddressBtn" data-address="{{ formatted_addr }}" onclick="copyCustomerAddress(this)" style="padding: 5px 12px; font-size: 12px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
                             📋 Copy Full Address
                         </button>
+                        {% set wa_customer_msg = "Hi " ~ (order.shipping_full_name or (order.user.username if order.user else 'Customer')) ~ ", this is Zachify regarding your order #" ~ order.order_number ~ "." %}
+                        {% set wa_customer_url = build_whatsapp_url(wa_customer_msg, phone_number=order.shipping_phone) if (whatsapp_number and order.shipping_phone) else None %}
+                        {% if wa_customer_url %}
+                        <a href="{{ wa_customer_url }}" target="_blank" rel="noopener noreferrer" id="contactCustomerWhatsAppBtn" class="quick-btn" title="Contact customer from store WhatsApp ({{ whatsapp_number }})" style="padding: 5px 12px; font-size: 12px; background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 700;">
+                            💬 WhatsApp Customer
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
 

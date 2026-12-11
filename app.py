@@ -4,7 +4,7 @@ import secrets
 import uuid
 from functools import wraps
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import click
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -48,6 +48,35 @@ def is_allowed_image(filename):
         ext = filename.rsplit(".", 1)[1].lower()
         return ext in ALLOWED_IMAGE_EXTENSIONS
     return False
+
+
+def is_valid_http_url(url):
+    """Validates that a URL is a well-formed HTTP or HTTPS URL with a valid network host."""
+    if not url:
+        return False
+    cleaned = str(url).strip()
+    if any(ch.isspace() for ch in cleaned):
+        return False
+    parsed = urlparse(cleaned)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc) and ("." in parsed.netloc or parsed.hostname == "localhost")
+
+
+CUSTOMER_SAFE_FULFILLMENT_LABELS = {
+    "Not Ordered": "Order Received",
+    "Ordered on Meesho": "Preparing Order",
+    "Shipped": "Shipped",
+    "Out for Delivery": "Out for Delivery",
+    "Delivered": "Delivered",
+    "Partially Shipped": "Partially Shipped",
+    "Partially Delivered": "Partially Delivered",
+    "Cancelled": "Cancelled",
+    "Return Requested": "Return Requested",
+    "Returned": "Returned",
+}
+
+
+def get_customer_safe_fulfillment_label(status):
+    return CUSTOMER_SAFE_FULFILLMENT_LABELS.get(status, "Processing")
 
 
 def is_valid_image_upload(file_storage):
@@ -164,13 +193,6 @@ def get_current_user():
         username = session.get("username")
         if username:
             user = User.query.filter_by(username=username).first()
-
-    if user and user.email and user.email.lower() in {e.lower() for e in DEFAULT_ADMIN_EMAILS} and not user.is_admin:
-        user.is_admin = True
-        try:
-            db.session.commit()
-        except Exception:
-            pass
 
     return user
 
@@ -546,9 +568,18 @@ class Order(db.Model):
     fulfillments = db.relationship("OrderFulfillment", backref="order", lazy=True, cascade="all, delete-orphan")
 
     @property
+    def is_cod(self):
+        return (self.payment_method or "").strip().lower() in ("cod", "cash on delivery")
+
+    @property
+    def customer_fulfillment_label(self):
+        return get_customer_safe_fulfillment_label(self.effective_fulfillment_status)
+
+    @property
     def effective_fulfillment_status(self):
         """
         Computes overall fulfillment status across all fulfillments for this order.
+        Supports partially shipped and partially delivered states across multi-item orders.
         """
         if not self.fulfillments:
             return "Not Ordered"
@@ -560,29 +591,68 @@ class Order(db.Model):
             return "Cancelled"
         if all(s == "Delivered" for s in non_cancelled):
             return "Delivered"
-        if any(s == "Out for Delivery" for s in non_cancelled):
-            return "Out for Delivery"
-        if any(s == "Shipped" for s in non_cancelled):
-            return "Shipped"
-        if any(s == "Delivered" for s in non_cancelled):
-            return "Partially Delivered"
-        if any(s == "Ordered on Meesho" for s in non_cancelled):
-            return "Ordered on Meesho"
+        if all(s == "Returned" for s in non_cancelled):
+            return "Returned"
         if any(s == "Return Requested" for s in non_cancelled):
             return "Return Requested"
         if any(s == "Returned" for s in non_cancelled):
             return "Returned"
 
+        unshipped = {"Not Ordered", "Ordered on Meesho"}
+        shipped_or_beyond = {"Shipped", "Out for Delivery", "Delivered"}
+        has_shipped_or_beyond = any(s in shipped_or_beyond for s in non_cancelled)
+        has_unshipped = any(s in unshipped for s in non_cancelled)
+
+        if has_shipped_or_beyond and has_unshipped:
+            if any(s == "Delivered" for s in non_cancelled):
+                return "Partially Delivered"
+            return "Partially Shipped"
+
+        if has_shipped_or_beyond:
+            if any(s == "Out for Delivery" for s in non_cancelled):
+                return "Out for Delivery"
+            if any(s == "Shipped" for s in non_cancelled):
+                return "Shipped"
+
+        if any(s == "Ordered on Meesho" for s in non_cancelled):
+            return "Ordered on Meesho"
+
         return "Not Ordered"
 
     @property
     def is_ready_to_fulfill(self):
-        """Order is Ready to Fulfill when Paid, not cancelled, and fulfillment is Not Ordered."""
-        return (
-            self.payment_status == "Paid"
-            and self.status != "Cancelled"
-            and self.effective_fulfillment_status == "Not Ordered"
-        )
+        """
+        Order is Ready to Fulfill when not cancelled, fulfillment is Not Ordered,
+        and either payment is Paid or it is an eligible non-failed COD order.
+        """
+        if self.status == "Cancelled" or self.effective_fulfillment_status != "Not Ordered":
+            return False
+        if self.payment_status == "Paid":
+            return True
+        if self.is_cod and self.payment_status == "Pending":
+            return True
+        return False
+
+    @property
+    def customer_shipments(self):
+        """Returns customer-safe shipment & tracking summaries for every fulfillment item (no supplier leaks)."""
+        shipments = []
+        ordered_fulfillments = sorted(self.fulfillments or [], key=lambda f: (f.order_item_id or 0, f.id or 0))
+        for idx, f in enumerate(ordered_fulfillments, start=1):
+            shipments.append({
+                "index": idx,
+                "product_name": f.product_name or (f.order_item.product_name if f.order_item else f"Item {idx}"),
+                "quantity": f.order_item.quantity if f.order_item else 1,
+                "status": get_customer_safe_fulfillment_label(f.fulfillment_status),
+                "raw_status": f.fulfillment_status,
+                "courier_name": f.courier_name,
+                "tracking_number": f.tracking_number,
+                "tracking_url": f.tracking_url if is_valid_http_url(f.tracking_url) else None,
+                "has_tracking": bool(f.courier_name or f.tracking_number or is_valid_http_url(f.tracking_url)),
+                "shipped_at": f.shipped_at,
+                "delivered_at": f.delivered_at,
+            })
+        return shipments
 
     @property
     def primary_tracking_info(self):
@@ -592,8 +662,8 @@ class Order(db.Model):
                 return {
                     "courier_name": f.courier_name,
                     "tracking_number": f.tracking_number,
-                    "tracking_url": f.tracking_url,
-                    "status": f.fulfillment_status,
+                    "tracking_url": f.tracking_url if is_valid_http_url(f.tracking_url) else None,
+                    "status": get_customer_safe_fulfillment_label(f.fulfillment_status),
                 }
         return None
 
@@ -657,10 +727,11 @@ class OrderFulfillment(db.Model):
 
 
 def ensure_order_fulfillments(order):
-    """Ensures each item in the order has an associated OrderFulfillment record with snapshotted supplier data."""
+    """Ensures each item in the order has an associated OrderFulfillment record without duplicates."""
     created = False
     for item in order.items:
-        if not item.fulfillment:
+        existing = OrderFulfillment.query.filter_by(order_item_id=item.id).first()
+        if not item.fulfillment and not existing:
             # Snapshot product information if catalog product is available
             source_url = None
             source_cost = None
@@ -1588,6 +1659,7 @@ def admin_orders():
                 Order.shipping_full_name.ilike(search_term),
                 Order.shipping_phone.ilike(search_term),
                 Order.payment_reference.ilike(search_term),
+                Order.fulfillments.any(OrderFulfillment.supplier_order_id.ilike(search_term)),
             )
         )
 
@@ -1600,11 +1672,9 @@ def admin_orders():
     orders = query.order_by(Order.created_at.desc()).all()
     all_orders = Order.query.all()
 
-    # Ensure fulfillments exist for all orders on admin view
-    for o in all_orders:
-        if not o.fulfillments and o.items:
-            ensure_order_fulfillments(o)
-
+    total_orders_count = len(all_orders)
+    shipped_count = sum(1 for o in all_orders if o.status == "Shipped")
+    delivered_count = sum(1 for o in all_orders if o.status == "Delivered")
     verification_required_count = sum(1 for o in all_orders if o.payment_status == "Verification Required")
     paid_count = sum(1 for o in all_orders if o.payment_status == "Paid")
     ready_to_fulfill_count = sum(1 for o in all_orders if o.is_ready_to_fulfill)
@@ -1621,6 +1691,9 @@ def admin_orders():
     return render_template(
         "admin_orders.html",
         orders=orders,
+        total_orders_count=total_orders_count,
+        shipped_count=shipped_count,
+        delivered_count=delivered_count,
         search_query=search_query,
         status_filter=status_filter,
         payment_status_filter=payment_status_filter,
@@ -1817,8 +1890,9 @@ def admin_update_fulfillment(order_id):
         else:
             fulfillment.supplier_product_url = None
 
-    if tracking_url and not (tracking_url.startswith("http://") or tracking_url.startswith("https://")):
-        tracking_url = "https://" + tracking_url
+    if tracking_url and not is_valid_http_url(tracking_url):
+        flash("Invalid tracking URL. Only valid HTTP or HTTPS URLs (e.g. https://...) are allowed.", "danger")
+        return redirect(url_for("admin_order_details", order_id=order.id))
 
     fulfillment.supplier = supplier
     fulfillment.supplier_order_id = supplier_order_id
@@ -1850,10 +1924,11 @@ def admin_update_fulfillment(order_id):
     all_non_cancelled = [
         f.fulfillment_status for f in order.fulfillments if f.fulfillment_status != "Cancelled"
     ]
+    eff_status = order.effective_fulfillment_status
     if all_non_cancelled and all(s == "Delivered" for s in all_non_cancelled):
         if order.status != "Delivered":
             order.status = "Delivered"
-    elif fulfillment_status == "Shipped" and order.status in ["Pending", "Confirmed", "Processing", "Packed"]:
+    elif eff_status in ("Shipped", "Out for Delivery", "Partially Shipped", "Partially Delivered") and order.status in ["Pending", "Confirmed", "Processing", "Packed"]:
         order.status = "Shipped"
     elif fulfillment_status == "Ordered on Meesho" and order.status in ["Pending", "Confirmed"]:
         order.status = "Processing"
