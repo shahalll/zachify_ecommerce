@@ -41,6 +41,7 @@ Add New Product - Zachify Admin
 
     <div class="admin-form-card">
         <form method="POST" action="{{ url_for('admin_add_product') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="product-form-grid">
 

@@ -72,29 +72,37 @@
             <div class="quantity-section">
                 <label class="quantity-label">Quantity</label>
                 <div class="quantity-selector">
-                    <button type="button" class="qty-btn minus" onclick="var input=document.getElementById('qty-input'); if(parseInt(input.value)>1) input.value=parseInt(input.value)-1;">-</button>
-                    <input type="number" id="qty-input" value="1" min="1" max="{{ product.stock }}" readonly>
-                    <button type="button" class="qty-btn plus" onclick="var input=document.getElementById('qty-input'); if(parseInt(input.value)<{{ product.stock }}) input.value=parseInt(input.value)+1;">+</button>
+                    <button type="button" class="qty-btn minus" onclick="updateProductQty(-1);">-</button>
+                    <input type="number" id="qty-input" value="1" min="1" max="{{ product.stock if product.stock > 0 else 1 }}" readonly>
+                    <button type="button" class="qty-btn plus" onclick="updateProductQty(1);">+</button>
                 </div>
             </div>
 
             <!-- Primary Action Buttons Group -->
             <div class="action-buttons-group">
                 <form action="{{ url_for('add_to_cart', product_id=product.id) }}" method="POST" class="add-to-cart-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="quantity" id="addToCartQty" value="1">
                     <button type="submit" class="buy-btn cart-fill-btn">
                         🛒 Add to Cart
                     </button>
                 </form>
 
                 <form action="{{ url_for('add_to_cart', product_id=product.id) }}" method="POST" class="buy-now-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="quantity" id="buyNowQty" value="1">
+                    <input type="hidden" name="buy_now" value="1">
                     <button type="submit" class="buy-now-btn">
                         ⚡ Buy Now
                     </button>
                 </form>
 
-                <a href="{{ url_for('add_to_wishlist', product_id=product.id) }}" class="wishlist-btn" title="Add to Wishlist" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">
-                    ♡
-                </a>
+                <form action="{{ url_for('add_to_wishlist', product_id=product.id) }}" method="POST" style="display: inline-flex; margin: 0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="wishlist-btn" title="Add to Wishlist" style="display: inline-flex; align-items: center; justify-content: center; cursor: pointer;">
+                        ♡
+                    </button>
+                </form>
 
                 {% set product_display_price = "%.2f"|format(product.price) if (product.price % 1 != 0) else product.price|int %}
                 {% set whatsapp_message = "Hi Zachify, I'm interested in " ~ product.name ~ ". The listed price is ₹" ~ product_display_price ~ ". I'd like to know more about this product." %}
@@ -229,6 +237,7 @@
                                 ✏️ Edit Review
                             </a>
                             <form action="{{ url_for('delete_review', review_id=user_review.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete your review?');" style="display: inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="delete-btn" style="padding: 6px 12px; font-size: 12px;">
                                     🗑️ Delete
                                 </button>
@@ -256,6 +265,7 @@
                     </p>
 
                     <form action="{{ url_for('add_product_review', product_id=product.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="form-group" style="margin-bottom: 16px;">
                             <label class="form-label" style="display: block; color: #cbd5e1; font-weight: 600; margin-bottom: 8px;">
                                 Overall Rating <span style="color: #ef4444;">*</span>
@@ -327,6 +337,7 @@
                             </a>
                             {% endif %}
                             <form action="{{ url_for('delete_review', review_id=review.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this review?');" style="display: inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="delete-btn" style="font-size: 12px; padding: 4px 10px;">
                                     🗑️ Delete
                                 </button>
@@ -346,4 +357,19 @@
         </div>
     </section>
 </section>
+<script>
+function updateProductQty(delta) {
+    const input = document.getElementById('qty-input');
+    const addQty = document.getElementById('addToCartQty');
+    const buyQty = document.getElementById('buyNowQty');
+    if (!input) return;
+    const maxStock = parseInt(input.getAttribute('max') || '1', 10);
+    let nextVal = parseInt(input.value || '1', 10) + delta;
+    if (nextVal < 1) nextVal = 1;
+    if (maxStock > 0 && nextVal > maxStock) nextVal = maxStock;
+    input.value = nextVal;
+    if (addQty) addQty.value = nextVal;
+    if (buyQty) buyQty.value = nextVal;
+}
+</script>
 {% endblock %}

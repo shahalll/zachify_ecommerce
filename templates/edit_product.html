@@ -42,6 +42,7 @@ Edit Product - {{ product.name }} - Zachify Admin
 
     <div class="admin-form-card">
         <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="product-form-grid">
 

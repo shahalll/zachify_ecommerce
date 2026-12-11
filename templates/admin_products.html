@@ -201,6 +201,7 @@ Admin Products - Zachify
                     </td>
                     <td>
                         <form method="POST" action="{{ url_for('admin_toggle_product_status', id=product.id) }}" style="display: inline; margin: 0; padding: 0; background: none; border: none; box-shadow: none;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             {% if product.is_active %}
                                 <button type="submit" title="Click to Deactivate" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 20px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
                                     🟢 Active
@@ -263,6 +264,7 @@ Admin Products - Zachify
                 Cancel
             </button>
             <form id="deleteProductForm" method="POST" action="" style="display: inline; margin: 0; padding: 0; background: none; border: none; box-shadow: none;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="modal-confirm-delete-btn">
                     Yes, Delete Product
                 </button>

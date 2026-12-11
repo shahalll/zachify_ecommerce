@@ -76,8 +76,8 @@ class UpiPaymentVerificationTests(unittest.TestCase):
             self.assertIn(b"UPI Payment Configuration", res.data)
             self.assertIn(b"teststore@upi", res.data)
 
-            # POST update settings with fake QR image
-            fake_qr_data = io.BytesIO(b"fake-qr-image-content")
+            # POST update settings with valid PNG header QR image
+            fake_qr_data = io.BytesIO(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake-qr-image-content")
             res_post = client.post(
                 "/admin/payment-settings",
                 data={
@@ -148,7 +148,7 @@ class UpiPaymentVerificationTests(unittest.TestCase):
                 session["username"] = "customer1"
                 session["cart"] = {str(self.prod_id): 1}
 
-            fake_screenshot = io.BytesIO(b"fake-payment-screenshot-data")
+            fake_screenshot = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIFfake-payment-screenshot-data")
             res = client.post(
                 "/checkout",
                 data={

@@ -84,6 +84,7 @@ Admin Dashboard - Zachify
         </div>
 
         <form action="{{ url_for('admin') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="product-form-grid">
                 <div>
                     <label class="form-field-label">Product Name *</label>
@@ -270,6 +271,7 @@ Admin Dashboard - Zachify
                 Cancel
             </button>
             <form id="deleteProductForm" method="POST" action="" style="display: inline; margin: 0; padding: 0; background: none; border: none; box-shadow: none;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="modal-confirm-delete-btn">
                     Yes, Delete Product
                 </button>

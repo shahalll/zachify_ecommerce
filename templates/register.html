@@ -21,6 +21,7 @@ Register - Zachify
         </div>
 
         <form method="POST" action="/register">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="input-group">
 

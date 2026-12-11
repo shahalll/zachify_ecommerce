@@ -75,16 +75,23 @@ class AdminProductManagementTests(unittest.TestCase):
 
     def test_security_guest_redirected_to_login(self):
         """Logged out users must be redirected to /login for all admin product management endpoints."""
-        endpoints = [
+        get_endpoints = [
             "/admin/products",
             "/admin/product/add",
             f"/admin/product/{self.p1_id}/edit",
             f"/edit_product/{self.p1_id}",
+        ]
+        for url in get_endpoints:
+            res = self.client.get(url, follow_redirects=False)
+            self.assertEqual(res.status_code, 302, f"Failed for {url}")
+            self.assertIn("/login", res.headers["Location"])
+
+        post_endpoints = [
             f"/admin/product/{self.p1_id}/delete",
             f"/delete_product/{self.p1_id}",
         ]
-        for url in endpoints:
-            res = self.client.get(url, follow_redirects=False)
+        for url in post_endpoints:
+            res = self.client.post(url, follow_redirects=False)
             self.assertEqual(res.status_code, 302, f"Failed for {url}")
             self.assertIn("/login", res.headers["Location"])
 
@@ -95,16 +102,22 @@ class AdminProductManagementTests(unittest.TestCase):
                 session["user_id"] = self.customer_id
                 session["username"] = "customer_user"
 
-            endpoints = [
+            get_endpoints = [
                 "/admin/products",
                 "/admin/product/add",
                 f"/admin/product/{self.p1_id}/edit",
                 f"/edit_product/{self.p1_id}",
+            ]
+            for url in get_endpoints:
+                res = client.get(url)
+                self.assertEqual(res.status_code, 403, f"Expected 403 Forbidden for {url}")
+
+            post_endpoints = [
                 f"/admin/product/{self.p1_id}/delete",
                 f"/delete_product/{self.p1_id}",
             ]
-            for url in endpoints:
-                res = client.get(url)
+            for url in post_endpoints:
+                res = client.post(url)
                 self.assertEqual(res.status_code, 403, f"Expected 403 Forbidden for {url}")
 
     def test_admin_can_view_products_page(self):

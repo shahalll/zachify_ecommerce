@@ -90,7 +90,10 @@ My Orders - Zachify
                     <select id="orderStatusSelect" name="status" class="order-status-select" aria-label="Filter orders by status">
                         <option value="" {% if not status_filter or status_filter|lower == 'all' %}selected{% endif %}>Status ▼</option>
                         <option value="All" {% if status_filter|lower == 'all' %}selected{% endif %}>All Orders</option>
+                        <option value="Pending" {% if status_filter|lower == 'pending' %}selected{% endif %}>Pending</option>
+                        <option value="Confirmed" {% if status_filter|lower == 'confirmed' %}selected{% endif %}>Confirmed</option>
                         <option value="Processing" {% if status_filter|lower == 'processing' %}selected{% endif %}>Processing</option>
+                        <option value="Packed" {% if status_filter|lower == 'packed' %}selected{% endif %}>Packed</option>
                         <option value="Shipped" {% if status_filter|lower == 'shipped' %}selected{% endif %}>Shipped</option>
                         <option value="Delivered" {% if status_filter|lower == 'delivered' %}selected{% endif %}>Delivered</option>
                         <option value="Cancelled" {% if status_filter|lower == 'cancelled' %}selected{% endif %}>Cancelled</option>

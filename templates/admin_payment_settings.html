@@ -44,6 +44,7 @@ UPI Payment Settings - Zachify Admin
 
     <div class="admin-form-card" style="max-width: 800px; margin: 0 auto;">
         <form method="POST" action="{{ url_for('admin_payment_settings') }}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="product-form-grid" style="display: flex; flex-direction: column; gap: 24px;">
 

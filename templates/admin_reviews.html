@@ -139,6 +139,7 @@ Customer Reviews - Zachify Admin
 
                     <td>
                         <form method="POST" action="{{ url_for('delete_review', review_id=review.id) }}" onsubmit="return confirm('Are you sure you want to permanently delete this customer review?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="delete-btn" style="padding: 8px 12px; font-size: 13px;">
                                 🗑️ Delete
                             </button>

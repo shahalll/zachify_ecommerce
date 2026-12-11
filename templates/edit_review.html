@@ -31,6 +31,7 @@ Edit Review - {{ product.name }} - Zachify
         </div>
 
         <form method="POST" action="{{ url_for('edit_review', review_id=review.id) }}" class="review-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-group">
                 <label class="form-label">Your Rating *</label>
                 <div class="star-rating-selector" id="starRatingSelector">

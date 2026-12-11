@@ -75,11 +75,11 @@ class AdminAuthTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers["Location"])
 
-        response = self.client.get(f"/delete_product/{self.product_id}", follow_redirects=False)
+        response = self.client.post(f"/delete_product/{self.product_id}", follow_redirects=False)
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers["Location"])
 
-        response = self.client.get(f"/admin/order/{self.order_id}/status", follow_redirects=False)
+        response = self.client.post(f"/admin/order/{self.order_id}/status", follow_redirects=False)
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers["Location"])
 
@@ -116,11 +116,11 @@ class AdminAuthTests(unittest.TestCase):
             self.assertEqual(edit_resp.status_code, 403)
 
             # Check delete product access -> 403
-            del_resp = client.get(f"/delete_product/{self.product_id}")
+            del_resp = client.post(f"/delete_product/{self.product_id}")
             self.assertEqual(del_resp.status_code, 403)
 
             # Check change order status access -> 403
-            status_resp = client.get(f"/admin/order/{self.order_id}/status")
+            status_resp = client.post(f"/admin/order/{self.order_id}/status")
             self.assertEqual(status_resp.status_code, 403)
 
     def test_case_b_admin_user_can_access_all_admin_features(self):
@@ -205,14 +205,14 @@ class AdminAuthTests(unittest.TestCase):
             self.assertIn(b"ZACH-TEST101", orders_resp.data)
 
             # Check change order status
-            status_resp = client.get(f"/admin/order/{self.order_id}/status", follow_redirects=False)
+            status_resp = client.post(f"/admin/order/{self.order_id}/status", follow_redirects=False)
             self.assertEqual(status_resp.status_code, 302)
             with ecommerce_app.app.app_context():
                 order = ecommerce_app.Order.query.get(self.order_id)
                 self.assertEqual(order.status, "Packed")
 
             # Check delete product
-            del_resp = client.get(f"/delete_product/{new_id}", follow_redirects=False)
+            del_resp = client.post(f"/delete_product/{new_id}", follow_redirects=False)
             self.assertEqual(del_resp.status_code, 302)
             with ecommerce_app.app.app_context():
                 deleted = ecommerce_app.Product.query.get(new_id)

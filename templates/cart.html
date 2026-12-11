@@ -23,7 +23,7 @@ Shopping Cart - Zachify
             {% set item_subtotal = product.price * qty %}
             <article class="cart-item-card">
                 <div class="cart-item-media">
-                    <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}">
+                    <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}">
                     <span class="cart-item-badge">{{ product.category }}</span>
                 </div>
 
@@ -41,15 +41,18 @@ Shopping Cart - Zachify
                     <div class="cart-item-controls">
                         <div class="quantity-controls">
                             <form action="{{ url_for('decrease_quantity', product_id=product.id) }}" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="qty-btn" aria-label="Decrease quantity">−</button>
                             </form>
                             <span class="quantity-value">{{ qty }}</span>
                             <form action="{{ url_for('increase_quantity', product_id=product.id) }}" method="POST">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="qty-btn" aria-label="Increase quantity">+</button>
                             </form>
                         </div>
 
                         <form action="{{ url_for('remove_from_cart', product_id=product.id) }}" method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="remove-btn">Remove</button>
                         </form>
                     </div>
@@ -69,12 +72,6 @@ Shopping Cart - Zachify
                 <h2>Ready to checkout</h2>
             </div>
 
-            {% set subtotal = total %}
-            {% set shipping = 0 if subtotal >= 50000 else 299 %}
-            {% set discount = subtotal * 0.10 if subtotal >= 30000 else 0 %}
-            {% set tax = subtotal * 0.18 %}
-            {% set grand_total = subtotal + shipping + tax - discount %}
-
             <div class="summary-list">
                 <div class="summary-row">
                     <span>Total items</span>
@@ -91,10 +88,6 @@ Shopping Cart - Zachify
                 <div class="summary-row">
                     <span>Discount</span>
                     <strong>{% if discount > 0 %}-₹{{ "%.2f"|format(discount) }}{% else %}—{% endif %}</strong>
-                </div>
-                <div class="summary-row">
-                    <span>Tax</span>
-                    <strong>₹{{ "%.2f"|format(tax) }}</strong>
                 </div>
             </div>
 

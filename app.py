@@ -1,5 +1,6 @@
 import os
 import re
+import secrets
 import uuid
 from functools import wraps
 from datetime import datetime
@@ -8,14 +9,31 @@ import click
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from flask_sqlalchemy import SQLAlchemy
+from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import or_, desc, func, text, inspect
 
 from flask import Flask, flash, render_template, request, redirect, session, url_for, jsonify, abort
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "zachify_secret_key"
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///zachify.db"
+
+_env_secret_key = os.environ.get("SECRET_KEY", "").strip()
+if _env_secret_key:
+    app.config["SECRET_KEY"] = _env_secret_key
+elif os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER"):
+    raise RuntimeError("SECRET_KEY environment variable must be set in production.")
+else:
+    # Ephemeral secret per dev process tree so no static secret is hardcoded in source.
+    os.environ.setdefault("SECRET_KEY", secrets.token_hex(32))
+    app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
+
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///zachify.db")
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8MB max upload
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+if os.environ.get("FLASK_ENV") == "production" or os.environ.get("RENDER"):
+    app.config["SESSION_COOKIE_SECURE"] = True
+
+csrf = CSRFProtect(app)
 
 PAYMENT_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "payments")
 QR_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "qr")
@@ -31,6 +49,52 @@ def is_allowed_image(filename):
         return ext in ALLOWED_IMAGE_EXTENSIONS
     return False
 
+
+def is_valid_image_upload(file_storage):
+    """Validates both file extension and binary magic-byte header for uploaded images."""
+    if not file_storage or not file_storage.filename or not is_allowed_image(file_storage.filename):
+        return False
+
+    ext = file_storage.filename.rsplit(".", 1)[1].lower()
+    stream = file_storage.stream
+    try:
+        pos = stream.tell()
+    except Exception:
+        pos = 0
+
+    try:
+        stream.seek(0)
+        header = stream.read(16)
+    finally:
+        try:
+            stream.seek(pos)
+        except Exception:
+            pass
+
+    if not header:
+        return False
+
+    if ext == "png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in ("jpg", "jpeg"):
+        return header.startswith(b"\xff\xd8\xff")
+    if ext == "webp":
+        return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+    return False
+
+
+def product_image_url(image_value):
+    """Resolves local static image filenames and external HTTP/HTTPS product image URLs."""
+    if not image_value:
+        return url_for("static", filename="images/laptop.jpg")
+    val = str(image_value).strip()
+    if val.startswith("http://") or val.startswith("https://") or val.startswith("/"):
+        return val
+    return url_for("static", filename=f"images/{val}")
+
+
+app.jinja_env.globals["product_image_url"] = product_image_url
+
 db = SQLAlchemy(app)
 
 
@@ -40,6 +104,7 @@ def configure_test_database(target_app=app, target_db=db, uri="sqlite:///:memory
     from sqlalchemy.pool import StaticPool
 
     target_app.config["TESTING"] = True
+    target_app.config["WTF_CSRF_ENABLED"] = False
     target_app.config["SQLALCHEMY_DATABASE_URI"] = uri
 
     engine = create_engine(
@@ -53,37 +118,33 @@ def configure_test_database(target_app=app, target_db=db, uri="sqlite:///:memory
 
 
 DEFAULT_ADMIN_EMAILS = {
-    "mhdshahal3182005@gmail.com",
+    e.strip().lower()
+    for e in os.environ.get("DEFAULT_ADMIN_EMAILS", "mhdshahal3182005@gmail.com").split(",")
+    if e.strip()
 }
-
-DEFAULT_ADMIN_CREDENTIALS = [
-    ("shahal", "mhdshahal3182005@gmail.com", "shahal123"),
-]
 
 
 def ensure_default_admins():
-    """Ensures designated administrative accounts always exist with valid credentials and retain is_admin=True."""
+    """Bootstraps an initial admin only when explicitly configured via env vars, without resetting existing credentials."""
     try:
         updated = False
-        for uname, uemail, upass in DEFAULT_ADMIN_CREDENTIALS:
-            user = User.query.filter(User.email.ilike(uemail.strip())).first()
+        admin_email = os.environ.get("ADMIN_EMAIL", "").strip()
+        admin_password = os.environ.get("ADMIN_PASSWORD", "")
+        admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
+
+        if admin_email and admin_password:
+            user = User.query.filter(User.email.ilike(admin_email)).first()
             if not user:
+                uname = admin_username or admin_email.split("@")[0]
                 user = User(
                     username=uname,
-                    email=uemail.strip(),
-                    password=generate_password_hash(upass),
+                    email=admin_email,
+                    password=generate_password_hash(admin_password),
                     is_admin=True,
                 )
                 db.session.add(user)
                 updated = True
-            else:
-                if not user.is_admin:
-                    user.is_admin = True
-                    updated = True
-
-        for admin_email in DEFAULT_ADMIN_EMAILS:
-            user = User.query.filter(User.email.ilike(admin_email.strip())).first()
-            if user and not user.is_admin:
+            elif not user.is_admin:
                 user.is_admin = True
                 updated = True
 
@@ -230,6 +291,7 @@ def cart_count():
         "whatsapp_number": whatsapp_number,
         "build_whatsapp_url": build_whatsapp_url,
         "normalize_whatsapp_number": normalize_whatsapp_number,
+        "product_image_url": product_image_url,
     }
 
 
@@ -492,21 +554,24 @@ class Order(db.Model):
             return "Not Ordered"
 
         statuses = [f.fulfillment_status for f in self.fulfillments]
+        non_cancelled = [s for s in statuses if s != "Cancelled"]
 
-        if all(s == "Delivered" for s in statuses):
-            return "Delivered"
-        if any(s == "Out for Delivery" for s in statuses):
-            return "Out for Delivery"
-        if any(s == "Shipped" for s in statuses):
-            return "Shipped"
-        if any(s == "Ordered on Meesho" for s in statuses):
-            return "Ordered on Meesho"
-        if any(s == "Return Requested" for s in statuses):
-            return "Return Requested"
-        if any(s == "Returned" for s in statuses):
-            return "Returned"
-        if all(s == "Cancelled" for s in statuses):
+        if not non_cancelled:
             return "Cancelled"
+        if all(s == "Delivered" for s in non_cancelled):
+            return "Delivered"
+        if any(s == "Out for Delivery" for s in non_cancelled):
+            return "Out for Delivery"
+        if any(s == "Shipped" for s in non_cancelled):
+            return "Shipped"
+        if any(s == "Delivered" for s in non_cancelled):
+            return "Partially Delivered"
+        if any(s == "Ordered on Meesho" for s in non_cancelled):
+            return "Ordered on Meesho"
+        if any(s == "Return Requested" for s in non_cancelled):
+            return "Return Requested"
+        if any(s == "Returned" for s in non_cancelled):
+            return "Returned"
 
         return "Not Ordered"
 
@@ -700,18 +765,20 @@ def dashboard():
         new_email = request.form.get("email", "").strip()
         new_password = request.form.get("password", "").strip()
 
+        if new_email:
+            existing_user = User.query.filter(User.email.ilike(new_email), User.id != current_user.id).first()
+            if existing_user:
+                flash("This email is already registered.", "danger")
+                return redirect(url_for("dashboard"))
+            current_user.email = new_email
         if new_username:
             current_user.username = new_username
-        if new_email:
-            existing_user = User.query.filter(User.email == new_email, User.id != current_user.id).first()
-            if existing_user:
-                return "This email is already registered."
-            current_user.email = new_email
         if new_password:
             current_user.password = generate_password_hash(new_password)
 
         db.session.commit()
         session["username"] = current_user.username
+        flash("Profile updated successfully.", "success")
         return redirect(url_for("dashboard"))
 
     orders = (
@@ -1180,33 +1247,7 @@ def login():
                 user.password = generate_password_hash(password)
                 db.session.commit()
 
-        # Master Default Admin Auto-Recovery Fallback
-        if not user or not is_valid_password:
-            clean_id = identifier.lower()
-            for def_uname, def_email, def_pass in DEFAULT_ADMIN_CREDENTIALS:
-                if (clean_id == def_email.lower() or clean_id == def_uname.lower()) and (password == def_pass or password.strip() == def_pass):
-                    if not user:
-                        user = User.query.filter(User.email.ilike(def_email)).first()
-                    if not user:
-                        user = User(
-                            username=def_uname,
-                            email=def_email,
-                            password=generate_password_hash(def_pass),
-                            is_admin=True,
-                        )
-                        db.session.add(user)
-                    else:
-                        user.password = generate_password_hash(def_pass)
-                        user.is_admin = True
-                    db.session.commit()
-                    is_valid_password = True
-                    break
-
         if user and is_valid_password:
-            if user.email and user.email.lower() in {e.lower() for e in DEFAULT_ADMIN_EMAILS} and not user.is_admin:
-                user.is_admin = True
-                db.session.commit()
-
             session["username"] = user.username
             session["user_id"] = user.id
             flash(f"Welcome back, {user.username}!", "success")
@@ -1227,6 +1268,9 @@ def register():
         email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
+        if not username or not email or not password:
+            flash("All registration fields are required.", "danger")
+            return redirect(url_for("register"))
         if password != confirm_password:
             flash("Passwords do not match.", "danger")
             return redirect(url_for("register"))
@@ -1236,15 +1280,14 @@ def register():
         existing_user = User.query.filter(User.email.ilike(email)).first()
 
         if existing_user:
-           flash("Email already registered.", "danger")
-           return redirect(url_for("register"))
+            flash("Email already registered.", "danger")
+            return redirect(url_for("register"))
 
-        is_admin_user = email.lower() in {e.lower() for e in DEFAULT_ADMIN_EMAILS}
         new_user = User(
             username=username,
             email=email,
             password=hashed_password,
-            is_admin=is_admin_user
+            is_admin=False,
         )
 
         db.session.add(new_user)
@@ -1278,11 +1321,16 @@ def wishlist_page():
     return render_template("wishlist.html", wishlist_items=wishlist_items)
 
 
-@app.route("/wishlist/add/<int:product_id>", methods=["GET", "POST"])
+@app.route("/wishlist/add/<int:product_id>", methods=["POST"])
 def add_to_wishlist(product_id):
     current_user = get_current_user()
     if not current_user:
         return redirect(url_for("login"))
+
+    product = Product.query.get_or_404(product_id)
+    if not product.is_active:
+        flash("This product is currently unavailable.", "warning")
+        return redirect(request.referrer or url_for("products"))
 
     existing = Wishlist.query.filter_by(user_id=current_user.id, product_id=product_id).first()
     if not existing:
@@ -1292,7 +1340,7 @@ def add_to_wishlist(product_id):
     return redirect(request.referrer or url_for("products"))
 
 
-@app.route("/wishlist/remove/<int:product_id>", methods=["GET", "POST"])
+@app.route("/wishlist/remove/<int:product_id>", methods=["POST"])
 def remove_from_wishlist(product_id):
     current_user = get_current_user()
     if not current_user:
@@ -1375,6 +1423,9 @@ def admin():
 
     total_revenue = db.session.query(
         func.sum(Order.total_amount)
+    ).filter(
+        Order.status != "Cancelled",
+        or_(Order.payment_status.is_(None), Order.payment_status != "Failed"),
     ).scalar() or 0
 
     return render_template(
@@ -1597,8 +1648,8 @@ def admin_payment_settings():
 
         qr_file = request.files.get("upi_qr_image")
         if qr_file and qr_file.filename:
-            if not is_allowed_image(qr_file.filename):
-                flash("Invalid image format for QR code. Please upload PNG, JPG, JPEG, or WebP.", "danger")
+            if not is_valid_image_upload(qr_file):
+                flash("Invalid image format for QR code. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
                 return render_template("admin_payment_settings.html", settings=settings)
             ext = qr_file.filename.rsplit(".", 1)[1].lower()
             new_qr_filename = f"upi_qr_{uuid.uuid4().hex[:10]}.{ext}"
@@ -1666,6 +1717,28 @@ def admin_order_details(order_id):
     if request.method == "POST":
         new_status = request.form.get("status", "").strip()
         if new_status in allowed_statuses:
+            previous_status = order.status
+            if previous_status != "Cancelled" and new_status == "Cancelled":
+                for item in order.items:
+                    if item.product_id:
+                        prod = db.session.get(Product, item.product_id)
+                        if prod:
+                            prod.stock = (prod.stock or 0) + (item.quantity or 0)
+            elif previous_status == "Cancelled" and new_status != "Cancelled":
+                for item in order.items:
+                    if item.product_id:
+                        prod = db.session.get(Product, item.product_id)
+                        if prod:
+                            qty = item.quantity or 0
+                            if prod.stock < qty:
+                                flash(f"Cannot uncancel order: insufficient stock for '{prod.name}' (available: {prod.stock}, needed: {qty}).", "danger")
+                                return redirect(url_for("admin_order_details", order_id=order.id))
+                for item in order.items:
+                    if item.product_id:
+                        prod = db.session.get(Product, item.product_id)
+                        if prod:
+                            prod.stock = max(0, prod.stock - (item.quantity or 0))
+
             order.status = new_status
             db.session.commit()
             flash(f"Order #{order.order_number} status updated to '{new_status}'!", "success")
@@ -1744,6 +1817,9 @@ def admin_update_fulfillment(order_id):
         else:
             fulfillment.supplier_product_url = None
 
+    if tracking_url and not (tracking_url.startswith("http://") or tracking_url.startswith("https://")):
+        tracking_url = "https://" + tracking_url
+
     fulfillment.supplier = supplier
     fulfillment.supplier_order_id = supplier_order_id
     fulfillment.supplier_unit_cost = supplier_unit_cost
@@ -1770,13 +1846,17 @@ def admin_update_fulfillment(order_id):
         if not fulfillment.delivered_at:
             fulfillment.delivered_at = now
 
-    # Synchronize parent order status if appropriate, without modifying payment status
-    if fulfillment_status == "Ordered on Meesho" and order.status in ["Pending", "Confirmed"]:
-        order.status = "Processing"
+    # Synchronize parent order status accurately without premature Delivered on partial fulfillment
+    all_non_cancelled = [
+        f.fulfillment_status for f in order.fulfillments if f.fulfillment_status != "Cancelled"
+    ]
+    if all_non_cancelled and all(s == "Delivered" for s in all_non_cancelled):
+        if order.status != "Delivered":
+            order.status = "Delivered"
     elif fulfillment_status == "Shipped" and order.status in ["Pending", "Confirmed", "Processing", "Packed"]:
         order.status = "Shipped"
-    elif fulfillment_status == "Delivered" and order.status != "Delivered":
-        order.status = "Delivered"
+    elif fulfillment_status == "Ordered on Meesho" and order.status in ["Pending", "Confirmed"]:
+        order.status = "Processing"
 
     db.session.commit()
     flash(f"Fulfillment details saved for '{fulfillment.product_name or 'Item'}'. Status: '{fulfillment_status}'.", "success")
@@ -1829,7 +1909,7 @@ def admin_verify_payment(order_id):
     return redirect(url_for("admin_order_details", order_id=order.id))
 
 
-@app.route("/admin/order/<int:order_id>/status")
+@app.route("/admin/order/<int:order_id>/status", methods=["POST"])
 @admin_required
 def change_order_status(order_id):
     order = Order.query.get_or_404(order_id)
@@ -1929,8 +2009,8 @@ def admin_user_details(user_id):
     )
 
 
-@app.route("/admin/user/<int:user_id>/toggle-admin", methods=["POST", "GET"])
-@app.route("/admin/users/<int:user_id>/toggle-admin", methods=["POST", "GET"])
+@app.route("/admin/user/<int:user_id>/toggle-admin", methods=["POST"])
+@app.route("/admin/users/<int:user_id>/toggle-admin", methods=["POST"])
 @admin_required
 def admin_toggle_user_status(user_id):
     target_user = User.query.get_or_404(user_id)
@@ -1965,6 +2045,14 @@ def admin_toggle_user_status(user_id):
 
 
 
+def calculate_order_totals(subtotal):
+    """Single source of truth for shipping, discount, and grand total calculations."""
+    shipping = 0 if subtotal >= 50000 else (0 if subtotal == 0 else 299)
+    discount = round(subtotal * 0.10, 2) if subtotal >= 30000 else 0
+    grand_total = round(subtotal + shipping - discount, 2)
+    return shipping, discount, grand_total
+
+
 def get_cart_summary():
     cart = session.get("cart", {})
     product_ids = [int(pid) for pid in cart.keys() if str(pid).isdigit()]
@@ -1992,9 +2080,7 @@ def get_cart_summary():
             "item_subtotal": item_subtotal,
         })
 
-    shipping = 0 if subtotal >= 50000 else (0 if subtotal == 0 else 299)
-    discount = subtotal * 0.10 if subtotal >= 30000 else 0
-    grand_total = subtotal + shipping - discount
+    shipping, discount, grand_total = calculate_order_totals(subtotal)
 
     return {
         "cart": cart,
@@ -2064,21 +2150,27 @@ def checkout():
                 payment_settings=payment_settings,
             )
 
-        # Normalize human-readable payment method
-        payment_method_map = {
-            "cod": "Cash on Delivery",
-            "upi": "UPI",
-            "card": "Credit / Debit Card",
-            "cash on delivery": "Cash on Delivery",
-            "credit / debit card": "Credit / Debit Card",
-        }
-        
-        # Handle payment screenshot upload
-        saved_screenshot = None
-        screenshot_file = request.files.get("payment_screenshot")
-        if screenshot_file and screenshot_file.filename:
-            if not is_allowed_image(screenshot_file.filename):
-                flash("Invalid screenshot image format. Allowed formats: PNG, JPG, JPEG, WebP.", "danger")
+        # Validate enabled payment methods server-side
+        if not payment_settings.is_upi_enabled and not payment_settings.is_cod_enabled:
+            flash("No payment methods are currently enabled. Please contact support.", "danger")
+            return render_template(
+                "checkout.html",
+                products=[item["product"] for item in summary["products"]],
+                cart=summary["cart"],
+                subtotal=summary["subtotal"],
+                shipping=summary["shipping"],
+                discount=summary["discount"],
+                grand_total=summary["grand_total"],
+                cart_items=summary["products"],
+                form_data=request.form,
+                current_user=current_user,
+                payment_settings=payment_settings,
+            )
+
+        pm_lower = payment_method_raw.lower()
+        if pm_lower == "upi":
+            if not payment_settings.is_upi_enabled:
+                flash("UPI payment is currently disabled. Please select an enabled payment method.", "danger")
                 return render_template(
                     "checkout.html",
                     products=[item["product"] for item in summary["products"]],
@@ -2092,19 +2184,67 @@ def checkout():
                     current_user=current_user,
                     payment_settings=payment_settings,
                 )
-            ext = screenshot_file.filename.rsplit(".", 1)[1].lower()
-            saved_screenshot = f"pay_scr_{uuid.uuid4().hex[:12]}.{ext}"
-            screenshot_file.save(os.path.join(PAYMENT_UPLOAD_FOLDER, saved_screenshot))
-
-        if payment_method_raw.lower() == "upi":
             payment_method = "UPI"
             payment_status = "Verification Required"
-        elif payment_method_raw.lower() in ("cod", "cash on delivery"):
+        elif pm_lower in ("cod", "cash on delivery"):
+            if not payment_settings.is_cod_enabled:
+                flash("Cash on Delivery is currently disabled. Please select an enabled payment method.", "danger")
+                return render_template(
+                    "checkout.html",
+                    products=[item["product"] for item in summary["products"]],
+                    cart=summary["cart"],
+                    subtotal=summary["subtotal"],
+                    shipping=summary["shipping"],
+                    discount=summary["discount"],
+                    grand_total=summary["grand_total"],
+                    cart_items=summary["products"],
+                    form_data=request.form,
+                    current_user=current_user,
+                    payment_settings=payment_settings,
+                )
             payment_method = "Cash on Delivery"
             payment_status = "Pending"
         else:
-            payment_method = payment_method_map.get(payment_method_raw.lower(), payment_method_raw if payment_method_raw else "Cash on Delivery")
-            payment_status = "Pending"
+            flash("Invalid payment method selected.", "danger")
+            return render_template(
+                "checkout.html",
+                products=[item["product"] for item in summary["products"]],
+                cart=summary["cart"],
+                subtotal=summary["subtotal"],
+                shipping=summary["shipping"],
+                discount=summary["discount"],
+                grand_total=summary["grand_total"],
+                cart_items=summary["products"],
+                form_data=request.form,
+                current_user=current_user,
+                payment_settings=payment_settings,
+            )
+
+        # Validate payment screenshot upload in memory before any disk write
+        saved_screenshot = None
+        screenshot_target_path = None
+        screenshot_written = False
+        screenshot_file = request.files.get("payment_screenshot")
+        if screenshot_file and screenshot_file.filename:
+            if not is_valid_image_upload(screenshot_file):
+                flash("Invalid screenshot image format. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
+                return render_template(
+                    "checkout.html",
+                    products=[item["product"] for item in summary["products"]],
+                    cart=summary["cart"],
+                    subtotal=summary["subtotal"],
+                    shipping=summary["shipping"],
+                    discount=summary["discount"],
+                    grand_total=summary["grand_total"],
+                    cart_items=summary["products"],
+                    form_data=request.form,
+                    current_user=current_user,
+                    payment_settings=payment_settings,
+                )
+            if payment_method == "UPI":
+                ext = screenshot_file.filename.rsplit(".", 1)[1].lower()
+                saved_screenshot = f"pay_scr_{uuid.uuid4().hex[:12]}.{ext}"
+                screenshot_target_path = os.path.join(PAYMENT_UPLOAD_FOLDER, saved_screenshot)
 
         # Atomic Transaction for Order Creation & Stock Deduction
         try:
@@ -2152,10 +2292,8 @@ def checkout():
                 flash("Your cart is empty.", "warning")
                 return redirect(url_for("cart"))
 
-            # Calculate server-side verified totals
-            verified_shipping = 0 if verified_subtotal >= 50000 else (0 if verified_subtotal == 0 else 299)
-            verified_discount = verified_subtotal * 0.10 if verified_subtotal >= 30000 else 0
-            verified_grand_total = verified_subtotal + verified_shipping - verified_discount
+            # Calculate server-side verified totals via single source of truth
+            verified_shipping, verified_discount, verified_grand_total = calculate_order_totals(verified_subtotal)
 
             # 2. Create Order
             order = Order(
@@ -2172,7 +2310,7 @@ def checkout():
                 shipping_pin=pin,
                 payment_method=payment_method,
                 payment_status=payment_status,
-                payment_reference=payment_reference or None,
+                payment_reference=(payment_reference or None) if payment_method == "UPI" else None,
                 payment_screenshot=saved_screenshot,
             )
 
@@ -2210,6 +2348,12 @@ def checkout():
                 # Deduct inventory safely
                 prod.stock = max(0, prod.stock - qty)
 
+            # Save validated screenshot only after all order validations pass
+            if screenshot_target_path and screenshot_file:
+                screenshot_file.stream.seek(0)
+                screenshot_file.save(screenshot_target_path)
+                screenshot_written = True
+
             # 4. Commit atomic transaction
             db.session.commit()
 
@@ -2222,6 +2366,11 @@ def checkout():
 
         except Exception as e:
             db.session.rollback()
+            if screenshot_written and screenshot_target_path and os.path.exists(screenshot_target_path):
+                try:
+                    os.remove(screenshot_target_path)
+                except OSError:
+                    pass
             print(f"Checkout transaction error: {e}")
             flash("An unexpected error occurred while placing your order. Please try again.", "danger")
             return redirect(url_for("checkout"))
@@ -2314,7 +2463,7 @@ def order_details(order_id):
     )
 
 
-@app.route("/add_to_cart/<int:product_id>", methods=["GET", "POST"])
+@app.route("/add_to_cart/<int:product_id>", methods=["POST"])
 def add_to_cart(product_id):
     product = Product.query.get_or_404(product_id)
 
@@ -2326,17 +2475,31 @@ def add_to_cart(product_id):
         flash(f"'{product.name}' is currently out of stock.", "danger")
         return redirect(request.referrer or url_for("products"))
 
+    qty_raw = request.form.get("quantity", "1").strip()
+    try:
+        quantity = int(qty_raw)
+        if quantity <= 0:
+            flash("Quantity must be at least 1.", "danger")
+            return redirect(request.referrer or url_for("product_detail", id=product_id))
+    except (ValueError, TypeError):
+        flash("Invalid quantity specified.", "danger")
+        return redirect(request.referrer or url_for("product_detail", id=product_id))
+
     cart = session.get("cart", {})
     pid_str = str(product_id)
     current_qty = cart.get(pid_str, 0)
 
-    if current_qty + 1 > product.stock:
+    if current_qty + quantity > product.stock:
         flash(f"Cannot add more units. Only {product.stock} available in stock for '{product.name}'.", "warning")
-    else:
-        cart[pid_str] = current_qty + 1
-        session["cart"] = cart
-        session.modified = True
-        flash(f"Added '{product.name}' to your cart.", "success")
+        return redirect(request.referrer or url_for("product_detail", id=product_id))
+
+    cart[pid_str] = current_qty + quantity
+    session["cart"] = cart
+    session.modified = True
+    flash(f"Added {quantity} × '{product.name}' to your cart.", "success")
+
+    if request.form.get("buy_now") == "1":
+        return redirect(url_for("checkout"))
 
     return redirect(request.referrer or url_for("cart"))
 
@@ -2387,8 +2550,8 @@ def decrease_quantity(product_id):
         session.modified = True
 
     return redirect(url_for("cart"))
-@app.route("/admin/product/<int:id>/delete", methods=["GET", "POST"])
-@app.route("/delete_product/<int:id>", methods=["GET", "POST"])
+@app.route("/admin/product/<int:id>/delete", methods=["POST"])
+@app.route("/delete_product/<int:id>", methods=["POST"])
 @admin_required
 def delete_product(id):
     product = Product.query.get_or_404(id)
@@ -2407,7 +2570,7 @@ def delete_product(id):
     return redirect(request.referrer or url_for("admin_products"))
 
 
-@app.route("/admin/product/<int:id>/toggle-status", methods=["GET", "POST"])
+@app.route("/admin/product/<int:id>/toggle-status", methods=["POST"])
 @admin_required
 def admin_toggle_product_status(id):
     product = Product.query.get_or_404(id)
@@ -2492,10 +2655,12 @@ def edit_product(id):
 
     return render_template("edit_product.html", product=product, categories=categories)
 
-@app.route("/clear_cart")
+@app.route("/clear_cart", methods=["POST"])
 def clear_cart():
-    session.clear()
-    return "Session Cleared!"
+    session.pop("cart", None)
+    session.modified = True
+    flash("Your cart has been cleared.", "info")
+    return redirect(request.referrer or url_for("cart"))
 
 
 @app.cli.command("make-admin")
@@ -2533,4 +2698,5 @@ if __name__ == "__main__":
         migrate_sqlite_schema()
         ensure_default_admins()
         seed_default_products()
-    app.run(debug=True)
+    debug_mode = os.environ.get("FLASK_DEBUG", "0").lower() in ("1", "true", "yes")
+    app.run(debug=debug_mode)

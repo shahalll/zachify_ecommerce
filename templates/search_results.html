@@ -44,17 +44,23 @@ Search Results - Zachify
                 <div class="card-badges">
                     <span class="category">{{ product.category }}</span>
                 </div>
-                <a href="{{ url_for('remove_from_wishlist', product_id=product.id) if product.id in wishlist_ids else url_for('add_to_wishlist', product_id=product.id) }}"
-                   class="wishlist-heart{% if product.id in wishlist_ids %} active{% endif %}"
-                   aria-label="Toggle wishlist"
-                   onclick="event.stopPropagation();">
-                    <span>{% if product.id in wishlist_ids %}♥{% else %}♡{% endif %}</span>
-                </a>
+                <form action="{{ url_for('remove_from_wishlist', product_id=product.id) if product.id in wishlist_ids else url_for('add_to_wishlist', product_id=product.id) }}"
+                      method="POST"
+                      onclick="event.stopPropagation();"
+                      style="display: inline; margin: 0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit"
+                            class="wishlist-heart{% if product.id in wishlist_ids %} active{% endif %}"
+                            aria-label="Toggle wishlist"
+                            style="background: none; border: none; padding: 0; cursor: pointer;">
+                        <span>{% if product.id in wishlist_ids %}♥{% else %}♡{% endif %}</span>
+                    </button>
+                </form>
             </div>
 
             <div class="product-image">
                 <div class="image-glow"></div>
-                <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}">
+                <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}">
             </div>
 
             <div class="product-info">
@@ -71,6 +77,7 @@ Search Results - Zachify
                 </div>
                 <div class="card-actions">
                     <form action="{{ url_for('add_to_cart', product_id=product.id) }}" method="POST" onclick="event.stopPropagation();" style="flex: 1;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="cart-btn" type="submit">🛒 Add to Cart</button>
                     </form>
                     <a href="{{ url_for('product_detail', id=product.id) }}" class="view-details-btn" onclick="event.stopPropagation();">View Details</a>

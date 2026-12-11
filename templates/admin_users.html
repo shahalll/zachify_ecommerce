@@ -176,6 +176,7 @@ User Management - Zachify Admin
                             </button>
                             {% else %}
                             <form action="{{ url_for('admin_toggle_user_status', user_id=user.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Are you sure you want to {{ 'demote ' + user.username + ' to Customer' if user.is_admin else 'promote ' + user.username + ' to Administrator' }}?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="quick-btn" style="padding: 6px 12px; font-size: 12px; background: {% if user.is_admin %}rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5;{% else %}rgba(52, 211, 153, 0.15); border-color: rgba(52, 211, 153, 0.3); color: #6ee7b7;{% endif %} cursor: pointer;">
                                     {% if user.is_admin %}Demote{% else %}Make Admin{% endif %}
                                 </button>

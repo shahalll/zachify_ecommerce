@@ -17,6 +17,7 @@ Checkout - Zachify
 
     <div class="checkout-shell">
         <form class="checkout-form-card" id="checkoutForm" method="post" action="{{ url_for('checkout') }}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="checkout-section">
                 <div class="checkout-section__head">
                     <h2>Shipping details</h2>

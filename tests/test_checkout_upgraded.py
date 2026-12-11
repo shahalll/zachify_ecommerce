@@ -71,14 +71,14 @@ class CheckoutUpgradeTests(unittest.TestCase):
                 session["username"] = "customer1"
 
             # Product 2 has stock = 2. Add twice.
-            client.get(f"/add_to_cart/{self.p2_id}")
-            client.get(f"/add_to_cart/{self.p2_id}")
+            client.post(f"/add_to_cart/{self.p2_id}")
+            client.post(f"/add_to_cart/{self.p2_id}")
 
             with client.session_transaction() as session:
                 self.assertEqual(session["cart"][str(self.p2_id)], 2)
 
             # Try to add a 3rd time via add_to_cart (should be blocked)
-            res_over = client.get(f"/add_to_cart/{self.p2_id}", follow_redirects=True)
+            res_over = client.post(f"/add_to_cart/{self.p2_id}", follow_redirects=True)
             self.assertIn(b"Cannot add more units", res_over.data)
 
             with client.session_transaction() as session:
@@ -248,7 +248,7 @@ class CheckoutUpgradeTests(unittest.TestCase):
             self.assertIn(b"Pending", res.data)
 
             # Advance status using change_order_status
-            client.get(f"/admin/order/{order_id}/status")
+            client.post(f"/admin/order/{order_id}/status")
             with ecommerce_app.app.app_context():
                 o = ecommerce_app.Order.query.get(order_id)
                 self.assertEqual(o.status, "Confirmed")

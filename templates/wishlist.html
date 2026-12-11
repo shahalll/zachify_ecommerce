@@ -23,7 +23,7 @@ Wishlist - Zachify
         {% set product = entry.product %}
         <div class="wishlist-item-card">
             <div class="wishlist-image-wrap">
-                <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}">
+                <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}">
             </div>
             <div class="wishlist-product-info">
                 <div class="wishlist-product-meta">
@@ -42,9 +42,11 @@ Wishlist - Zachify
                 {% endif %}
                 <div class="wishlist-actions">
                     <form action="{{ url_for('add_to_cart', product_id=product.id) }}" method="POST" style="flex: 1;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="cart-btn" type="submit">🛒 Add to Cart</button>
                     </form>
                     <form action="{{ url_for('remove_from_wishlist', product_id=product.id) }}" method="POST" style="flex: 1;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button class="remove-wishlist-btn" type="submit">Remove</button>
                     </form>
                 </div>

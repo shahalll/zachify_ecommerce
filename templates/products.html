@@ -221,6 +221,17 @@ Products - Zachify
     function attachWishlistHandlers() {
         document.querySelectorAll('.wishlist-heart').forEach((heart) => {
             heart.addEventListener('click', (event) => {
+                const form = heart.closest('form');
+                if (form) {
+                    event.preventDefault();
+                    heart.classList.remove('heart-animate');
+                    void heart.offsetWidth;
+                    heart.classList.add('heart-animate');
+                    setTimeout(() => {
+                        form.submit();
+                    }, 220);
+                    return;
+                }
                 const href = heart.getAttribute('href');
                 if (!href) return;
                 event.preventDefault();

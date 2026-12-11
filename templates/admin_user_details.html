@@ -150,6 +150,7 @@ User #{{ user.id }} - {{ user.username }} - Zachify Admin
                         </div>
                     {% else %}
                         <form action="{{ url_for('admin_toggle_user_status', user_id=user.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to {{ 'demote ' + user.username + ' to Customer' if user.is_admin else 'grant Administrator privileges to ' + user.username }}?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="quick-btn" style="width: 100%; justify-content: center; padding: 12px; font-size: 14px; font-weight: 600; cursor: pointer; {% if user.is_admin %}background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5;{% else %}background: linear-gradient(135deg, #8b5cf6, #6d28d9); border: none; color: #ffffff; box-shadow: 0 4px 15px rgba(139, 92, 246, 0.35);{% endif %}">
                                 {% if user.is_admin %}
                                     Demote to Standard Customer

@@ -273,6 +273,7 @@ Order #{{ order.order_number }} Details - Zachify Admin
 
                             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 <form method="POST" action="{{ url_for('admin_mark_fulfillment_ordered', order_id=order.id, fulfillment_id=ful.id) }}" style="display: inline-block; margin: 0;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="quick-btn" style="padding: 5px 12px; font-size: 12px; background: rgba(168, 85, 247, 0.22); color: #f3e8ff; border: 1px solid rgba(168, 85, 247, 0.5); font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="One-click Mark as Ordered on Meesho">
                                         📦 Mark as Ordered
                                     </button>
@@ -322,6 +323,7 @@ Order #{{ order.order_number }} Details - Zachify Admin
 
                         <!-- Fulfillment Form -->
                         <form method="POST" action="{{ url_for('admin_update_fulfillment', order_id=order.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="fulfillment_id" value="{{ ful.id if ful else '' }}">
 
                             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px;">
@@ -495,6 +497,7 @@ Order #{{ order.order_number }} Details - Zachify Admin
                     </p>
 
                     <form method="POST" action="{{ url_for('admin_verify_payment', order_id=order.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div style="margin-bottom: 10px;">
                             <input type="text" name="admin_notes" placeholder="Admin verification notes (optional)..." style="width: 100%; padding: 8px 10px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #ffffff;">
                         </div>
@@ -527,6 +530,7 @@ Order #{{ order.order_number }} Details - Zachify Admin
                 </div>
 
                 <form method="POST" action="{{ url_for('admin_order_details', order_id=order.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label class="form-field-label">Update Order Status</label>
                     <select name="status" class="status-select-control" required>
                         {% for status_opt in status_options %}

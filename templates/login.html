@@ -19,6 +19,7 @@ Login - Zachify
         </div>
 
         <form method="POST" action="/login">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="input-group">
                 <label>Email Address or Username</label>

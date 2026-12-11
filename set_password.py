@@ -15,9 +15,9 @@ def set_password(email: str, new_password: str, username: str = None):
         user = User.query.filter(User.email.ilike(clean_email)).first()
 
         if not user:
-            # Auto-create user if not found
+            # Auto-create user if not found; only grant admin if explicitly requested or configured default admin
             uname = username or clean_email.split("@")[0]
-            is_admin = True if clean_email.lower() in {e.lower() for e in DEFAULT_ADMIN_EMAILS} else True
+            is_admin = clean_email.lower() in {e.lower() for e in DEFAULT_ADMIN_EMAILS}
             user = User(
                 username=uname,
                 email=clean_email,
