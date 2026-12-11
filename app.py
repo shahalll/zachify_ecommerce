@@ -42,6 +42,16 @@ def is_production_env():
     )
 
 
+def should_seed_default_products():
+    """Seed sample products only in local development unless explicitly configured via SEED_DEFAULT_PRODUCTS."""
+    explicit = os.environ.get("SEED_DEFAULT_PRODUCTS", "").strip().lower()
+    if explicit in ("1", "true", "yes", "on"):
+        return True
+    if explicit in ("0", "false", "no", "off"):
+        return False
+    return not is_production_env()
+
+
 _env_secret_key = os.environ.get("SECRET_KEY", "").strip()
 if _env_secret_key:
     app.config["SECRET_KEY"] = _env_secret_key
@@ -350,6 +360,7 @@ def ensure_default_admins():
         if updated:
             db.session.commit()
     except Exception as e:
+        db.session.rollback()
         print(f"Admin sync notice: {e}")
 
 
@@ -3035,12 +3046,21 @@ def clear_cart():
 
 
 @app.cli.command("bootstrap")
-def bootstrap_cli():
-    """Idempotently initialize default payment settings, optional env admin, and default products."""
+@click.option(
+    "--seed-products/--no-seed-products",
+    default=None,
+    help="Explicitly enable or skip seeding sample products (default: local dev only, skipped in production).",
+)
+def bootstrap_cli(seed_products):
+    """Idempotently initialize payment settings, optional env admin, and (in local dev only) sample products."""
     ensure_default_admins()
     PaymentSetting.get_settings()
-    seed_default_products()
-    click.echo("Zachify bootstrap completed.")
+    do_seed = should_seed_default_products() if seed_products is None else bool(seed_products)
+    if do_seed:
+        seed_default_products()
+        click.echo("Zachify bootstrap completed (with local default product check).")
+    else:
+        click.echo("Zachify bootstrap completed (sample product seeding skipped; starting with empty catalogue).")
 
 
 @app.cli.command("make-admin")
@@ -3077,6 +3097,8 @@ if __name__ == "__main__":
         db.create_all()
         migrate_sqlite_schema()
         ensure_default_admins()
-        seed_default_products()
+        PaymentSetting.get_settings()
+        if should_seed_default_products():
+            seed_default_products()
     debug_mode = os.environ.get("FLASK_DEBUG", "0").lower() in ("1", "true", "yes")
     app.run(debug=debug_mode)

@@ -81,6 +81,7 @@ python -m unittest discover -s tests
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Yes* | Alternative to `CLOUDINARY_URL` |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Recommended | Bootstraps initial admin user on `flask bootstrap` / first startup without hardcoding passwords |
 | `DEFAULT_ADMIN_EMAILS` | No | Comma-separated system admin email(s) protected from accidental demotion |
+| `SEED_DEFAULT_PRODUCTS` | No | Controls sample product seeding (`0`/`false` by default in production; `1`/`true` by default in local dev unless set to `0`) |
 | `SESSION_COOKIE_SECURE` | Auto (`1` in prod) | Enforces HTTPS-only session cookies |
 | `PROXY_FIX_ENABLED` | Auto (`1` in prod) | Enables Werkzeug `ProxyFix` behind Render's reverse proxy |
 
