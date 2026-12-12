@@ -445,7 +445,8 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
         env_valid_prod = os.environ.copy()
         env_valid_prod["RENDER"] = "true"
         env_valid_prod["SECRET_KEY"] = "test-prod-secret-value-123"
-        env_valid_prod["DATABASE_URL"] = f"sqlite:///{prod_db}"
+        env_valid_prod["DATABASE_URL"] = "postgresql://user:pass@localhost:5432/zachify_test?sslmode=require&connect_timeout=1"
+        env_valid_prod["CLOUDINARY_URL"] = "cloudinary://testkey:testsecret@testcloud"
         ok_res = subprocess.run(
             [
                 sys.executable,
@@ -454,6 +455,7 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
                     "import app; "
                     "from werkzeug.middleware.proxy_fix import ProxyFix; "
                     "assert isinstance(app.app.wsgi_app, ProxyFix); "
+                    "assert app.app.config['SQLALCHEMY_DATABASE_URI'].startswith('postgresql+psycopg://'); "
                     "assert app.app.config['SESSION_COOKIE_SECURE'] is True; "
                     "assert app.app.config['SESSION_COOKIE_HTTPONLY'] is True; "
                     "assert app.app.config['PREFERRED_URL_SCHEME'] == 'https'; "
@@ -474,6 +476,7 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
         env_missing_db = os.environ.copy()
         env_missing_db["FLASK_ENV"] = "production"
         env_missing_db["SECRET_KEY"] = "test-prod-secret-value-123"
+        env_missing_db["CLOUDINARY_URL"] = "cloudinary://testkey:testsecret@testcloud"
         env_missing_db.pop("RENDER", None)
         env_missing_db.pop("DATABASE_URL", None)
         missing_res = subprocess.run(
@@ -491,6 +494,7 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
         env_blank_db = os.environ.copy()
         env_blank_db["RENDER"] = "true"
         env_blank_db["SECRET_KEY"] = "test-prod-secret-value-123"
+        env_blank_db["CLOUDINARY_URL"] = "cloudinary://testkey:testsecret@testcloud"
         env_blank_db["DATABASE_URL"] = "   "
         blank_res = subprocess.run(
             [sys.executable, "-c", "import app"],
@@ -503,20 +507,111 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
         self.assertNotEqual(blank_res.returncode, 0)
         self.assertIn("DATABASE_URL environment variable must be configured in production.", blank_res.stderr)
 
-        # 3. Direct helper check in production raises cleanly without exposing credentials
+        # 3. Production rejects SQLite and MySQL URLs without leaking credentials
+        for bad_url in (
+            "sqlite:///instance/zachify.db",
+            "mysql://dbuser:TopSecretPass!99@db.internal:3306/zachify",
+        ):
+            env_bad_db = env_missing_db.copy()
+            env_bad_db["DATABASE_URL"] = bad_url
+            bad_res = subprocess.run(
+                [sys.executable, "-c", "import app"],
+                cwd=ROOT_DIR,
+                env=env_bad_db,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
+            self.assertIn("Production DATABASE_URL must use a PostgreSQL connection scheme", bad_res.stderr)
+            self.assertNotIn("TopSecretPass!99", bad_res.stderr)
+
+        # 4. Direct helper checks in production normalize Postgres schemes and preserve SSL params
         with patch.dict(os.environ, {"FLASK_ENV": "production"}, clear=False):
             with self.assertRaises(RuntimeError) as ctx:
                 ecommerce_app.normalize_database_url("")
             self.assertIn("DATABASE_URL", str(ctx.exception))
+            with self.assertRaises(RuntimeError):
+                ecommerce_app.normalize_database_url("sqlite:///local.db")
+            with self.assertRaises(RuntimeError) as mysql_ctx:
+                ecommerce_app.normalize_database_url("mysql://user:HiddenSecret@host/db")
+            self.assertNotIn("HiddenSecret", str(mysql_ctx.exception))
+            self.assertEqual(
+                ecommerce_app.normalize_database_url(
+                    "postgres://u:p@ep-cool.neon.tech/neondb?sslmode=require&channel_binding=require"
+                ),
+                "postgresql+psycopg://u:p@ep-cool.neon.tech/neondb?sslmode=require&channel_binding=require",
+            )
 
-        # 4. Local development without DATABASE_URL still resolves to SQLite fallback
+        # 5. Local development without DATABASE_URL still resolves to SQLite fallback
         with patch.dict(os.environ, {"FLASK_ENV": "development"}, clear=False):
             os.environ.pop("RENDER", None)
             self.assertEqual(ecommerce_app.normalize_database_url(None), "sqlite:///zachify.db")
+            self.assertEqual(ecommerce_app.normalize_database_url("sqlite:///custom.db"), "sqlite:///custom.db")
+
+    def test_cloudinary_config_and_production_requirement(self):
+        # 1. CLOUDINARY_URL configuration succeeds and malformed URL is rejected
+        with patch.dict(os.environ, {"CLOUDINARY_URL": "cloudinary://apiKey1:apiSecret1@cloudOne"}, clear=False):
+            for k in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"):
+                os.environ.pop(k, None)
+            self.assertTrue(ecommerce_app.is_cloudinary_configured())
+            cld = ecommerce_app._configure_cloudinary()
+            self.assertEqual(cld.config().cloud_name, "cloudOne")
+            self.assertEqual(cld.config().api_key, "apiKey1")
+
+        with patch.dict(os.environ, {"CLOUDINARY_URL": "not-a-valid-url"}, clear=False):
+            self.assertFalse(ecommerce_app.is_cloudinary_configured())
+
+        # 2. Individual CLOUDINARY_* credentials succeed without CLOUDINARY_URL
+        with patch.dict(
+            os.environ,
+            {
+                "CLOUDINARY_CLOUD_NAME": "cloudTwo",
+                "CLOUDINARY_API_KEY": "apiKey2",
+                "CLOUDINARY_API_SECRET": "apiSecret2",
+            },
+            clear=False,
+        ):
+            os.environ.pop("CLOUDINARY_URL", None)
+            self.assertTrue(ecommerce_app.is_cloudinary_configured())
+            cld2 = ecommerce_app._configure_cloudinary()
+            self.assertEqual(cld2.config().cloud_name, "cloudTwo")
+            self.assertEqual(cld2.config().api_key, "apiKey2")
+
+        # 3. Missing Cloudinary in production fails clearly (both startup import and upload_image_asset)
+        env_no_cld = os.environ.copy()
+        env_no_cld["FLASK_ENV"] = "production"
+        env_no_cld["SECRET_KEY"] = "test-prod-secret-value-123"
+        env_no_cld["DATABASE_URL"] = "postgresql://user:pass@localhost:5432/zachify_test?sslmode=require&connect_timeout=1"
+        for k in ("CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET", "RENDER"):
+            env_no_cld.pop(k, None)
+
+        cld_fail_res = subprocess.run(
+            [sys.executable, "-c", "import app"],
+            cwd=ROOT_DIR,
+            env=env_no_cld,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(cld_fail_res.returncode, 0)
+        self.assertIn("Cloudinary configuration is required in production.", cld_fail_res.stderr)
+
+        with patch.dict(os.environ, {"FLASK_ENV": "production"}, clear=False):
+            for k in ("CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"):
+                os.environ.pop(k, None)
+            from werkzeug.datastructures import FileStorage
+            dummy_file = FileStorage(stream=io.BytesIO(VALID_PNG_BYTES), filename="test.png")
+            with self.assertRaises(RuntimeError) as cld_ctx:
+                ecommerce_app.upload_image_asset(dummy_file, "product")
+            self.assertIn("Cloudinary configuration is required in production.", str(cld_ctx.exception))
 
     def test_deployment_artifacts_and_gitignore_present(self):
-        for fname in ("requirements.txt", "Procfile", ".env.example", ".gitignore", "README.md"):
+        for fname in ("requirements.txt", "Procfile", ".env.example", ".gitignore", "README.md", ".python-version"):
             self.assertTrue(os.path.exists(os.path.join(ROOT_DIR, fname)), f"Missing {fname}")
+
+        with open(os.path.join(ROOT_DIR, ".python-version"), "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read().strip(), "3.12.8")
 
         with open(os.path.join(ROOT_DIR, "requirements.txt"), "r", encoding="utf-8") as fh:
             reqs = fh.read()

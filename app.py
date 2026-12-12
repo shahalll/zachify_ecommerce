@@ -5,7 +5,7 @@ import time
 import uuid
 from functools import wraps
 from datetime import datetime
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 import click
 from dotenv import load_dotenv
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -42,6 +42,11 @@ def normalize_database_url(raw_url, require_configured=None):
         url = "postgresql+psycopg://" + url[len("postgres://"):]
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+    if must_configure and not url.startswith("postgresql+psycopg://"):
+        raise RuntimeError(
+            "Production DATABASE_URL must use a PostgreSQL connection scheme (postgres://, postgresql://, or postgresql+psycopg://)."
+        )
     return url
 
 
@@ -104,9 +109,16 @@ os.makedirs(PRODUCT_UPLOAD_FOLDER, exist_ok=True)
 
 
 def is_cloudinary_configured():
-    """Returns True when Cloudinary credentials are provided via CLOUDINARY_URL or individual keys."""
-    if os.environ.get("CLOUDINARY_URL", "").strip():
-        return True
+    """Returns True when valid Cloudinary credentials are provided via CLOUDINARY_URL or individual keys."""
+    cld_url = os.environ.get("CLOUDINARY_URL", "").strip()
+    if cld_url:
+        parsed = urlparse(cld_url)
+        return bool(
+            parsed.scheme == "cloudinary"
+            and parsed.hostname
+            and parsed.username
+            and parsed.password
+        )
     return bool(
         os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
         and os.environ.get("CLOUDINARY_API_KEY", "").strip()
@@ -114,10 +126,27 @@ def is_cloudinary_configured():
     )
 
 
+def ensure_cloudinary_configured_for_production():
+    """Fails clearly in production if Cloudinary credentials are missing or invalid."""
+    if is_production_env() and not is_cloudinary_configured():
+        raise RuntimeError(
+            "Cloudinary configuration is required in production. "
+            "Set CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET."
+        )
+
+
 def _configure_cloudinary():
     import cloudinary
-    if os.environ.get("CLOUDINARY_URL", "").strip():
-        cloudinary.config(secure=True)
+    cld_url = os.environ.get("CLOUDINARY_URL", "").strip()
+    if cld_url:
+        parsed = urlparse(cld_url)
+        cloud_name = parsed.netloc.rsplit("@", 1)[-1]
+        cloudinary.config(
+            cloud_name=cloud_name,
+            api_key=unquote(parsed.username or ""),
+            api_secret=unquote(parsed.password or ""),
+            secure=True,
+        )
     else:
         cloudinary.config(
             cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip(),
@@ -126,6 +155,9 @@ def _configure_cloudinary():
             secure=True,
         )
     return cloudinary
+
+
+ensure_cloudinary_configured_for_production()
 
 
 def upload_image_asset(file_storage, category):
@@ -155,6 +187,8 @@ def upload_image_asset(file_storage, category):
         raise ValueError(f"Unsupported upload category: {category}")
 
     unique_name = f"{prefix}{uuid.uuid4().hex[:12]}"
+
+    ensure_cloudinary_configured_for_production()
 
     if is_cloudinary_configured():
         _configure_cloudinary()
@@ -336,14 +370,21 @@ DEFAULT_ADMIN_EMAILS = {
 }
 
 
-def ensure_default_admins():
+def ensure_default_admins(raise_on_error=False):
     """Bootstraps an initial admin only when explicitly configured via env vars, without resetting existing credentials."""
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
+
+    if bool(admin_email) != bool(admin_password):
+        msg = "Both ADMIN_EMAIL and ADMIN_PASSWORD must be configured together."
+        if raise_on_error:
+            raise RuntimeError(msg)
+        print(f"Admin sync notice: {msg}")
+        return False
+
     try:
         updated = False
-        admin_email = os.environ.get("ADMIN_EMAIL", "").strip()
-        admin_password = os.environ.get("ADMIN_PASSWORD", "")
-        admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
-
         if admin_email and admin_password:
             user = User.query.filter(User.email.ilike(admin_email)).first()
             if not user:
@@ -362,9 +403,13 @@ def ensure_default_admins():
 
         if updated:
             db.session.commit()
+        return True
     except Exception as e:
         db.session.rollback()
+        if raise_on_error:
+            raise
         print(f"Admin sync notice: {e}")
+        return False
 
 
 
@@ -3056,7 +3101,16 @@ def clear_cart():
 )
 def bootstrap_cli(seed_products):
     """Idempotently initialize payment settings, optional env admin, and (in local dev only) sample products."""
-    ensure_default_admins()
+    in_prod = is_production_env()
+    try:
+        ensure_default_admins(raise_on_error=in_prod)
+        if in_prod and not User.query.filter_by(is_admin=True).first():
+            raise RuntimeError(
+                "No administrator account exists. Configure ADMIN_EMAIL and ADMIN_PASSWORD before running production bootstrap."
+            )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+
     PaymentSetting.get_settings()
     do_seed = should_seed_default_products() if seed_products is None else bool(seed_products)
     if do_seed:
