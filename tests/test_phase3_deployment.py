@@ -121,16 +121,21 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
             "postgresql+psycopg://u:p@ep-cool.neon.tech/neondb?sslmode=require",
         )
         self.assertEqual(
-            ecommerce_app.normalize_database_url("postgresql://u:p@ep-cool.neon.tech/neondb"),
-            "postgresql+psycopg://u:p@ep-cool.neon.tech/neondb",
+            ecommerce_app.normalize_database_url(
+                "postgresql://u:p@ep-cool.neon.tech/neondb?sslmode=require&channel_binding=require"
+            ),
+            "postgresql+psycopg://u:p@ep-cool.neon.tech/neondb?sslmode=require&channel_binding=require",
         )
         self.assertEqual(
-            ecommerce_app.normalize_database_url("postgresql+psycopg://u:p@host/db"),
-            "postgresql+psycopg://u:p@host/db",
+            ecommerce_app.normalize_database_url("postgresql+psycopg://u:p@host/db?sslmode=require"),
+            "postgresql+psycopg://u:p@host/db?sslmode=require",
         )
-        self.assertEqual(ecommerce_app.normalize_database_url(""), "sqlite:///zachify.db")
-        self.assertEqual(ecommerce_app.normalize_database_url("   "), "sqlite:///zachify.db")
-        self.assertEqual(ecommerce_app.normalize_database_url("sqlite:///custom.db"), "sqlite:///custom.db")
+        with patch.dict(os.environ, {"FLASK_ENV": "development"}, clear=False):
+            os.environ.pop("RENDER", None)
+            self.assertEqual(ecommerce_app.normalize_database_url(None), "sqlite:///zachify.db")
+            self.assertEqual(ecommerce_app.normalize_database_url(""), "sqlite:///zachify.db")
+            self.assertEqual(ecommerce_app.normalize_database_url("   "), "sqlite:///zachify.db")
+            self.assertEqual(ecommerce_app.normalize_database_url("sqlite:///custom.db"), "sqlite:///custom.db")
 
     def test_alembic_upgrade_creates_all_tables_and_preserves_data_safety(self):
         mig_db = os.path.join(self._temp_dir.name, "alembic_test.db")
@@ -463,6 +468,51 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
         )
         self.assertEqual(ok_res.returncode, 0, msg=f"stderr:\n{ok_res.stderr}")
         self.assertIn("PROD_CONFIG_OK", ok_res.stdout)
+
+    def test_production_env_requires_database_url_while_dev_uses_sqlite(self):
+        # 1. Production with missing DATABASE_URL fails fast at import
+        env_missing_db = os.environ.copy()
+        env_missing_db["FLASK_ENV"] = "production"
+        env_missing_db["SECRET_KEY"] = "test-prod-secret-value-123"
+        env_missing_db.pop("RENDER", None)
+        env_missing_db.pop("DATABASE_URL", None)
+        missing_res = subprocess.run(
+            [sys.executable, "-c", "import app"],
+            cwd=ROOT_DIR,
+            env=env_missing_db,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(missing_res.returncode, 0)
+        self.assertIn("DATABASE_URL environment variable must be configured in production.", missing_res.stderr)
+
+        # 2. Production (via RENDER=true) with blank/whitespace DATABASE_URL fails fast
+        env_blank_db = os.environ.copy()
+        env_blank_db["RENDER"] = "true"
+        env_blank_db["SECRET_KEY"] = "test-prod-secret-value-123"
+        env_blank_db["DATABASE_URL"] = "   "
+        blank_res = subprocess.run(
+            [sys.executable, "-c", "import app"],
+            cwd=ROOT_DIR,
+            env=env_blank_db,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(blank_res.returncode, 0)
+        self.assertIn("DATABASE_URL environment variable must be configured in production.", blank_res.stderr)
+
+        # 3. Direct helper check in production raises cleanly without exposing credentials
+        with patch.dict(os.environ, {"FLASK_ENV": "production"}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                ecommerce_app.normalize_database_url("")
+            self.assertIn("DATABASE_URL", str(ctx.exception))
+
+        # 4. Local development without DATABASE_URL still resolves to SQLite fallback
+        with patch.dict(os.environ, {"FLASK_ENV": "development"}, clear=False):
+            os.environ.pop("RENDER", None)
+            self.assertEqual(ecommerce_app.normalize_database_url(None), "sqlite:///zachify.db")
 
     def test_deployment_artifacts_and_gitignore_present(self):
         for fname in ("requirements.txt", "Procfile", ".env.example", ".gitignore", "README.md"):

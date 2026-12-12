@@ -23,9 +23,19 @@ load_dotenv()
 app = Flask(__name__)
 
 
-def normalize_database_url(raw_url):
-    """Normalizes Render/Neon PostgreSQL URLs for SQLAlchemy 2.0 + psycopg3, defaulting to local SQLite."""
+def is_production_env():
+    return (
+        os.environ.get("FLASK_ENV", "").strip().lower() == "production"
+        or bool(os.environ.get("RENDER", "").strip())
+    )
+
+
+def normalize_database_url(raw_url, require_configured=None):
+    """Normalizes Render/Neon PostgreSQL URLs for SQLAlchemy 2.0 + psycopg3, defaulting to local SQLite in dev."""
+    must_configure = is_production_env() if require_configured is None else bool(require_configured)
     if not raw_url or not str(raw_url).strip():
+        if must_configure:
+            raise RuntimeError("DATABASE_URL environment variable must be configured in production.")
         return "sqlite:///zachify.db"
     url = str(raw_url).strip()
     if url.startswith("postgres://"):
@@ -33,13 +43,6 @@ def normalize_database_url(raw_url):
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
     return url
-
-
-def is_production_env():
-    return (
-        os.environ.get("FLASK_ENV", "").strip().lower() == "production"
-        or bool(os.environ.get("RENDER", "").strip())
-    )
 
 
 def should_seed_default_products():
