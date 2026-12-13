@@ -548,6 +548,14 @@ def cart_count():
     except Exception:
         pass
 
+    asset_version = "1"
+    try:
+        css_file = os.path.join(app.static_folder, "css", "style.css")
+        if os.path.exists(css_file):
+            asset_version = str(int(os.path.getmtime(css_file)))
+    except Exception:
+        pass
+
     return {
         "cart_count": total_quantity,
         "wishlist_count": wishlist_count,
@@ -556,6 +564,7 @@ def cart_count():
         "build_whatsapp_url": build_whatsapp_url,
         "normalize_whatsapp_number": normalize_whatsapp_number,
         "product_image_url": product_image_url,
+        "asset_version": asset_version,
     }
 
 

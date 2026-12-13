@@ -8,30 +8,30 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_version|default('1')) }}">
 </head>
 
 <body>
 
     <!-- Navbar -->
-   <nav class="navbar">
+   <nav class="navbar" id="siteNavbar">
 
     <!-- Logo -->
     <div class="logo">
-        <a href="/">ZACHIFY</a>
+        <a href="{{ url_for('home') }}">ZACHIFY</a>
     </div>
 
     <!-- Navigation -->
-    <ul class="nav-links">
-        <li><a href="{{ url_for('home') }}">Home</a></li>
-        <li><a href="{{ url_for('products') }}">Products</a></li>
-        <li><a href="{{ url_for('about') }}">About</a></li>
-        <li><a href="{{ url_for('contact') }}">Contact</a></li>
+    <ul class="nav-links" id="primaryNavLinks">
+        <li><a href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Home</a></li>
+        <li><a href="{{ url_for('products') }}"{% if request.endpoint == 'products' %} aria-current="page"{% endif %}>Products</a></li>
+        <li><a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>About</a></li>
+        <li><a href="{{ url_for('contact') }}"{% if request.endpoint == 'contact' %} aria-current="page"{% endif %}>Contact</a></li>
         {% if session.get("username") %}
-            <li><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+            <li><a href="{{ url_for('dashboard') }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>
         {% endif %}
         {% if current_user and current_user.is_admin %}
-            <li><a href="{{ url_for('admin') }}">Admin</a></li>
+            <li><a href="{{ url_for('admin') }}"{% if request.endpoint and request.endpoint.startswith('admin') %} aria-current="page"{% endif %}>Admin</a></li>
         {% endif %}
     </ul>
 
@@ -55,22 +55,24 @@
 
     <!-- User Buttons -->
     <div class="nav-right">
-        <a href="{{ url_for('wishlist_page') }}" class="cart-link wishlist-link" style="position: relative; display: inline-flex; align-items: center; text-decoration: none;">
-            ♡ Wishlist
+        <a href="{{ url_for('wishlist_page') }}" class="cart-link wishlist-link" aria-label="Wishlist">
+            <span class="nav-link-icon" aria-hidden="true">♡</span>
+            <span class="nav-link-label">Wishlist</span>
             {% if wishlist_count > 0 %}
             <span class="cart-badge">{{ wishlist_count }}</span>
             {% endif %}
         </a>
 
-        <a href="{{ url_for('cart') }}" class="cart-link" style="position: relative; display: inline-flex; align-items: center; text-decoration: none;">
-            🛒 Cart
+        <a href="{{ url_for('cart') }}" class="cart-link" aria-label="Cart">
+            <span class="nav-link-icon" aria-hidden="true">🛒</span>
+            <span class="nav-link-label">Cart</span>
             {% if cart_count > 0 %}
             <span class="cart-badge">{{ cart_count }}</span>
             {% endif %}
         </a>
 
         {% if session.get("username") %}
-            <span class="welcome-user">
+            <span class="welcome-user" title="{{ session['username'] }}">
                 Hi, {{ session["username"] }}
             </span>
             <a href="{{ url_for('logout') }}" class="login-btn">Logout</a>
@@ -78,6 +80,10 @@
             <a href="{{ url_for('register') }}" class="register-btn">Register</a>
             <a href="{{ url_for('login') }}" class="login-btn">Login</a>
         {% endif %}
+
+        <button type="button" class="nav-menu-toggle" id="navMenuToggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="primaryNavLinks">
+            ☰
+        </button>
     </div>
 
 </nav>
@@ -293,6 +299,21 @@
         });
 
         renderRecentSearches();
+
+        const siteNavbar = document.getElementById('siteNavbar');
+        const navMenuToggle = document.getElementById('navMenuToggle');
+        if (siteNavbar && navMenuToggle) {
+            navMenuToggle.addEventListener('click', () => {
+                const isOpen = siteNavbar.classList.toggle('nav-open');
+                navMenuToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            });
+            document.addEventListener('click', (event) => {
+                if (!siteNavbar.contains(event.target) && siteNavbar.classList.contains('nav-open')) {
+                    siteNavbar.classList.remove('nav-open');
+                    navMenuToggle.setAttribute('aria-expanded', 'false');
+                }
+            });
+        }
     </script>
 
 </body>

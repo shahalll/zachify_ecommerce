@@ -50,13 +50,13 @@ Home - Zachify
     <div class="hero-right">
 
         <img class="hero-laptop"
-        src="{{ url_for('static', filename='images/laptop.png') }}">
+        src="{{ url_for('static', filename='images/laptop.png') }}" alt="Featured laptop">
 
         <img class="hero-headphone"
-        src="{{ url_for('static', filename='images/headphone.png') }}">
+        src="{{ url_for('static', filename='images/headphone.png') }}" alt="Wireless headphones">
 
         <img class="hero-watch"
-        src="{{ url_for('static', filename='images/smartwatch.png') }}">
+        src="{{ url_for('static', filename='images/smartwatch.png') }}" alt="Smartwatch">
 
     </div>
   </section>
@@ -174,12 +174,12 @@ Home - Zachify
         </div>
         {% endfor %}
         {% else %}
-            <div class="empty-message" style="grid-column: 1 / -1; text-align: center; padding: 48px 24px;">
-                <div style="font-size: 38px; margin-bottom: 12px;">🛍️</div>
-                <h3 style="color: #ffffff; margin-bottom: 8px;">Our Catalogue is Coming Soon</h3>
-                <p style="color: #94a3b8; max-width: 520px; margin: 0 auto;">We are currently curating new products for you. Please check back shortly!</p>
+            <div class="empty-message">
+                <div class="empty-message-icon" aria-hidden="true">🛍️</div>
+                <h3>Our Catalogue is Coming Soon</h3>
+                <p>We are currently curating new products for you. Please check back shortly!</p>
                 {% if current_user and current_user.is_admin %}
-                <a href="{{ url_for('admin_add_product') }}" class="shop-btn" style="display: inline-block; margin-top: 18px;">➕ Add Product in Admin</a>
+                <a href="{{ url_for('admin_add_product') }}" class="shop-btn empty-message-cta">➕ Add Product in Admin</a>
                 {% endif %}
             </div>
         {% endif %}
