@@ -66,14 +66,22 @@ Search Results - Zachify
             <div class="product-info">
                 <h3><a class="search-product-title" href="{{ url_for('product_detail', id=product.id) }}" style="text-decoration: none; color: inherit;" onclick="event.stopPropagation();" data-highlight-text="{{ product.name }}">{{ product.name }}</a></h3>
                 <div class="rating">
-                    ★★★★★ <span>(4.8)</span>
+                    {% if product.review_count > 0 %}
+                    <span class="rating-stars">
+                        {{ "★" * (product.average_rating|round|int) }}{{ "☆" * (5 - (product.average_rating|round|int)) }}
+                    </span>
+                    <span>({{ "%.1f"|format(product.average_rating) }} · {{ product.review_count }} {% if product.review_count == 1 %}review{% else %}reviews{% endif %})</span>
+                    {% else %}
+                    <span class="rating-stars rating-stars-empty">☆☆☆☆☆</span>
+                    <span>(No reviews yet)</span>
+                    {% endif %}
                 </div>
                 <div class="price">₹{{ "%.2f"|format(product.price) if product.price is float else product.price }}</div>
                 <p class="product-short-desc search-product-description" data-highlight-text="{{ product.description }}">
                     {{ product.description[:90] ~ '...' if product.description|length > 90 else product.description }}
                 </p>
                 <div class="stock-info">
-                    <span class="stock-dot"></span> Stock: {{ product.stock }} units available
+                    <span class="stock-dot{% if product.stock <= 0 %} out-of-stock{% endif %}"></span> Stock: {{ product.stock }} units available
                 </div>
                 <div class="card-actions">
                     <form action="{{ url_for('add_to_cart', product_id=product.id) }}" method="POST" onclick="event.stopPropagation();" style="flex: 1;">
@@ -98,7 +106,7 @@ Search Results - Zachify
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-        const query = '{{ search_query }}';
+        const query = {{ search_query|tojson }};
         const titleElements = document.querySelectorAll('[data-highlight-text]');
         const chips = document.querySelectorAll('.filter-chip');
         const cards = document.querySelectorAll('.search-result-card');
@@ -129,7 +137,8 @@ Search Results - Zachify
             let visibleCount = 0;
             cards.forEach((card) => {
                 const matches = category === 'all' || card.getAttribute('data-category') === category;
-                card.style.display = matches ? 'block' : 'none';
+                card.style.display = matches ? '' : 'none';
+                card.setAttribute('aria-hidden', matches ? 'false' : 'true');
                 if (matches) visibleCount += 1;
             });
             if (resultsCount) {

@@ -106,7 +106,7 @@ Add New Product - Zachify Admin
 
                 <!-- Meesho Sourcing Section Header -->
                 <div class="form-group-full" style="margin-top: 10px; margin-bottom: -5px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.08);">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div class="admin-row-wrap">
                         <span style="font-size: 13px; font-weight: 700; color: #a78bfa; letter-spacing: 0.5px; text-transform: uppercase;">
                             📦 Sourcing & Supplier Information (Internal / Admin Only)
                         </span>
@@ -169,12 +169,12 @@ Add New Product - Zachify Admin
                 </div>
 
                 <!-- Visibility & Status -->
-                <div class="form-group-full" style="padding: 14px 16px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; display: flex; align-items: center; justify-content: space-between;">
-                    <div>
+                <div class="form-group-full admin-visibility-box">
+                    <div class="admin-visibility-copy">
                         <span style="font-size: 14px; font-weight: 600; color: #ffffff;">Product Visibility</span>
                         <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Active products appear on storefront and can be ordered. Inactive products are hidden from customers.</p>
                     </div>
-                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: #38bdf8;">
+                    <label class="admin-visibility-toggle">
                         <input
                             type="checkbox"
                             name="is_active"

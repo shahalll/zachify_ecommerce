@@ -28,7 +28,17 @@ Wishlist - Zachify
             <div class="wishlist-product-info">
                 <div class="wishlist-product-meta">
                     <span class="wishlist-category-pill">{{ product.category }}</span>
-                    <span class="rating">★★★★★ <span>(4.8)</span></span>
+                    <span class="rating">
+                        {% if product.review_count > 0 %}
+                        <span class="rating-stars">
+                            {{ "★" * (product.average_rating|round|int) }}{{ "☆" * (5 - (product.average_rating|round|int)) }}
+                        </span>
+                        <span>({{ "%.1f"|format(product.average_rating) }} · {{ product.review_count }} {% if product.review_count == 1 %}review{% else %}reviews{% endif %})</span>
+                        {% else %}
+                        <span class="rating-stars rating-stars-empty">☆☆☆☆☆</span>
+                        <span>(No reviews yet)</span>
+                        {% endif %}
+                    </span>
                 </div>
                 <h3 class="wishlist-product-title">{{ product.name }}</h3>
                 <div class="price">₹{{ "%.2f"|format(product.price) if product.price is float else product.price }}</div>

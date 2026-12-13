@@ -226,13 +226,13 @@
                 {% elif user_review %}
                 <!-- 3. Already reviewed: Show user review with Edit/Delete -->
                 <div class="user-existing-review-card">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <div class="user-review-header">
                         <div>
                             <span class="status-badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">
                                 ✓ Your Submitted Review
                             </span>
                         </div>
-                        <div style="display: flex; gap: 8px;">
+                        <div class="user-review-actions">
                             <a href="{{ url_for('edit_review', review_id=user_review.id) }}" class="edit-btn" style="text-decoration: none; padding: 6px 12px; font-size: 12px;">
                                 ✏️ Edit Review
                             </a>

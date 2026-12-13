@@ -247,6 +247,26 @@ class CustomerOrdersRedesignTests(unittest.TestCase):
             self.assertIn(b"ZACH-ORD-101", detail_resp.data)
             self.assertIn(b"Dell Inspiron Laptop", detail_resp.data)
 
+    def test_order_details_and_success_preserve_six_step_tracking_and_responsive_classes(self):
+        """Verify 6-step tracker classes and customer order success layout render cleanly."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.user1_id
+                session["username"] = "zach_customer"
+
+            detail_html = client.get(f"/order_details/{self.order1_id}").get_data(as_text=True)
+            self.assertEqual(detail_html.count('class="order-step-item"'), 6)
+            self.assertEqual(detail_html.count('class="order-step-circle"'), 6)
+            for step_text in ("Order Placed", "Order Processing", "Shipped", "Out for Delivery", "Delivered"):
+                self.assertIn(step_text, detail_html)
+
+            success_resp = client.get(f"/order-success/{self.order1_id}")
+            self.assertEqual(success_resp.status_code, 200)
+            success_html = success_resp.get_data(as_text=True)
+            self.assertIn('class="order-success-shell"', success_html)
+            self.assertIn('class="success-meta-grid"', success_html)
+            self.assertIn("ZACH-ORD-101", success_html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,12 @@
 
     <!-- Navigation -->
     <ul class="nav-links" id="primaryNavLinks">
+        {% if session.get("username") %}
+            <li class="nav-mobile-user">
+                <span class="nav-mobile-user-label">Signed in as</span>
+                <strong class="nav-mobile-user-name">{{ session["username"] }}</strong>
+            </li>
+        {% endif %}
         <li><a href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Home</a></li>
         <li><a href="{{ url_for('products') }}"{% if request.endpoint == 'products' %} aria-current="page"{% endif %}>Products</a></li>
         <li><a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>About</a></li>
@@ -90,6 +96,7 @@
 
  
     <!-- Page Content -->
+    <main class="site-main">
      {% with messages = get_flashed_messages(with_categories=true) %}
 
 {% if messages %}
@@ -111,6 +118,7 @@
 {% endwith %}
     {% block content %}
     {% endblock %}
+    </main>
 
     <!-- Footer -->
     <footer class="footer">
@@ -302,15 +310,32 @@
 
         const siteNavbar = document.getElementById('siteNavbar');
         const navMenuToggle = document.getElementById('navMenuToggle');
+        const primaryNavLinks = document.getElementById('primaryNavLinks');
         if (siteNavbar && navMenuToggle) {
+            const closeNavDrawer = () => {
+                siteNavbar.classList.remove('nav-open');
+                navMenuToggle.setAttribute('aria-expanded', 'false');
+            };
             navMenuToggle.addEventListener('click', () => {
                 const isOpen = siteNavbar.classList.toggle('nav-open');
                 navMenuToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
             });
+            if (primaryNavLinks) {
+                primaryNavLinks.addEventListener('click', (event) => {
+                    if (event.target.closest('a') && siteNavbar.classList.contains('nav-open')) {
+                        closeNavDrawer();
+                    }
+                });
+            }
             document.addEventListener('click', (event) => {
                 if (!siteNavbar.contains(event.target) && siteNavbar.classList.contains('nav-open')) {
-                    siteNavbar.classList.remove('nav-open');
-                    navMenuToggle.setAttribute('aria-expanded', 'false');
+                    closeNavDrawer();
+                }
+            });
+            document.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && siteNavbar.classList.contains('nav-open')) {
+                    closeNavDrawer();
+                    navMenuToggle.focus();
                 }
             });
         }

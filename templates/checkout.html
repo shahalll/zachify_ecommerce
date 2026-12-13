@@ -80,36 +80,36 @@ Checkout - Zachify
 
                 {% if payment_settings and payment_settings.is_upi_enabled %}
                 <!-- UPI Payment Details & QR Code Box -->
-                <div id="upiPaymentDetailsBox" style="margin-top: 20px; padding: 20px; background: rgba(139, 92, 246, 0.06); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 12px; display: {% if form_data.get('payment_method', 'upi') == 'upi' %}block{% else %}none{% endif %};">
+                <div id="upiPaymentDetailsBox" class="upi-details-box" style="display: {% if form_data.get('payment_method', 'upi') == 'upi' %}block{% else %}none{% endif %};">
                     
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(139, 92, 246, 0.15);">
-                        <span style="font-size: 15px; font-weight: 700; color: #c4b5fd;">
+                    <div class="upi-box-header">
+                        <span class="upi-box-title">
                             📱 Pay via UPI
                         </span>
-                        <div style="font-size: 14px; font-weight: 700; color: #34d399; background: rgba(16, 185, 129, 0.15); padding: 4px 12px; border-radius: 6px;">
+                        <div class="upi-total-pill">
                             Total to Pay: ₹{{ "%.2f"|format(grand_total) }}
                         </div>
                     </div>
 
-                    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
+                    <div class="upi-qr-and-info">
                         
                         <!-- QR Code Container -->
                         {% if payment_settings.upi_qr_image %}
-                        <div style="text-align: center; background: #ffffff; padding: 10px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); max-width: 160px; flex-shrink: 0;">
-                            <img src="{{ qr_image_url(payment_settings.upi_qr_image) }}" alt="Scan UPI QR Code" style="width: 140px; height: 140px; object-fit: contain; display: block; margin: 0 auto;">
-                            <span style="font-size: 11px; font-weight: 700; color: #1e293b; display: block; margin-top: 6px;">SCAN TO PAY</span>
+                        <div class="upi-qr-card">
+                            <img src="{{ qr_image_url(payment_settings.upi_qr_image) }}" alt="Scan UPI QR Code" class="upi-qr-img">
+                            <span class="upi-qr-caption">SCAN TO PAY</span>
                         </div>
                         {% endif %}
 
                         <!-- UPI ID & Copy Box -->
-                        <div style="flex: 1; min-width: 240px;">
+                        <div class="upi-id-panel">
                             {% if payment_settings.upi_id %}
-                            <label style="display: block; font-size: 13px; font-weight: 600; color: #e2e8f0; margin-bottom: 6px;">
+                            <label for="storeUpiId" class="upi-field-label">
                                 Store UPI ID:
                             </label>
-                            <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 12px;">
-                                <input type="text" id="storeUpiId" value="{{ payment_settings.upi_id }}" readonly style="font-family: monospace; font-weight: 700; color: #38bdf8; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); padding: 8px 12px; border-radius: 6px; flex: 1;">
-                                <button type="button" id="copyUpiBtn" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.4); padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">
+                            <div class="upi-copy-row">
+                                <input type="text" id="storeUpiId" class="upi-id-input" value="{{ payment_settings.upi_id }}" readonly>
+                                <button type="button" id="copyUpiBtn" class="upi-copy-btn">
                                     📋 Copy
                                 </button>
                             </div>
@@ -117,7 +117,7 @@ Checkout - Zachify
 
                             <!-- Instructions -->
                             {% if payment_settings.upi_instructions %}
-                            <div style="font-size: 13px; color: #cbd5e1; background: rgba(255,255,255,0.03); padding: 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); line-height: 1.5; white-space: pre-line; margin-bottom: 15px;">
+                            <div class="upi-instructions-box">
                                 {{ payment_settings.upi_instructions }}
                             </div>
                             {% endif %}
@@ -126,34 +126,34 @@ Checkout - Zachify
                     </div>
 
                     <!-- Payment Verification Uploads -->
-                    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                    <div class="upi-verification-grid">
                         
                         <!-- UTR / Ref ID -->
-                        <div>
-                            <label style="display: block; font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;">
+                        <div class="upi-verification-field">
+                            <label for="paymentReferenceInput" class="upi-verify-label">
                                 UPI Transaction ID / UTR
                             </label>
-                            <input type="text" name="payment_reference" placeholder="e.g. 423456789012" value="{{ form_data.get('payment_reference', '') }}" style="width: 100%; padding: 10px 12px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #ffffff;">
-                            <small style="color: #94a3b8; font-size: 11px; margin-top: 3px; display: block;">12-digit transaction ID from GPay, PhonePe, Paytm, etc.</small>
+                            <input type="text" id="paymentReferenceInput" name="payment_reference" class="upi-text-input" placeholder="e.g. 423456789012" value="{{ form_data.get('payment_reference', '') }}">
+                            <small class="upi-field-hint">12-digit transaction ID from GPay, PhonePe, Paytm, etc.</small>
                         </div>
 
                         <!-- Payment Screenshot -->
-                        <div>
-                            <label style="display: block; font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;">
+                        <div class="upi-verification-field">
+                            <label for="paymentScreenshotInput" class="upi-verify-label">
                                 Upload Payment Screenshot
                             </label>
-                            <input type="file" name="payment_screenshot" id="paymentScreenshotInput" accept="image/png, image/jpeg, image/jpg, image/webp" style="width: 100%; padding: 8px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #cbd5e1; font-size: 12px; cursor: pointer;">
-                            <small style="color: #94a3b8; font-size: 11px; margin-top: 3px; display: block;">PNG, JPG, or WebP screenshot confirming payment.</small>
+                            <input type="file" name="payment_screenshot" id="paymentScreenshotInput" class="upi-file-input" accept="image/png, image/jpeg, image/jpg, image/webp">
+                            <small class="upi-field-hint">PNG, JPG, or WebP screenshot confirming payment.</small>
                         </div>
 
                     </div>
 
                     <!-- Screenshot Preview -->
-                    <div id="screenshotPreviewContainer" style="display: none; margin-top: 12px; padding: 10px; background: rgba(0,0,0,0.25); border-radius: 8px; align-items: center; gap: 12px;">
-                        <img id="screenshotPreviewImg" src="" alt="Payment Screenshot Preview" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px; border: 1px solid rgba(255,255,255,0.2);">
-                        <div>
-                            <span style="font-size: 12px; font-weight: 600; color: #34d399;">Screenshot selected</span>
-                            <p style="font-size: 11px; color: #94a3b8; margin: 0;">Our verification team will review this transaction.</p>
+                    <div id="screenshotPreviewContainer" class="screenshot-preview-box" style="display: none;">
+                        <img id="screenshotPreviewImg" class="screenshot-preview-img" src="" alt="Payment Screenshot Preview">
+                        <div class="screenshot-preview-meta">
+                            <span class="screenshot-preview-title">Screenshot selected</span>
+                            <p class="screenshot-preview-note">Our verification team will review this transaction.</p>
                         </div>
                     </div>
 

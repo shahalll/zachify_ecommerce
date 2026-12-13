@@ -381,6 +381,43 @@ class ReviewSystemTests(unittest.TestCase):
             # (5 + 3) / 2 = 4.0
             self.assertEqual(product.average_rating, 4.0)
 
+    def test_product_details_and_edit_review_render_batch1_layout_classes(self):
+        self.login_as(self.customer1_id)
+        self.client.post(
+            f"/product/{self.product1_id}/review",
+            data={"rating": "5", "comment": "Very clean layout test review."},
+        )
+        with ecommerce_app.app.app_context():
+            review = ecommerce_app.Review.query.filter_by(
+                user_id=self.customer1_id,
+                product_id=self.product1_id,
+            ).first()
+            review_id = review.id
+
+        detail_resp = self.client.get(f"/product/{self.product1_id}")
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_html = detail_resp.get_data(as_text=True)
+        self.assertIn('class="details-image-wrapper"', detail_html)
+        self.assertIn('class="details-ambient-glow"', detail_html)
+        self.assertIn('class="reviews-layout-grid"', detail_html)
+        self.assertIn('class="user-review-header"', detail_html)
+        self.assertIn('class="user-review-actions"', detail_html)
+        self.assertIn('class="single-review-card"', detail_html)
+
+        edit_resp = self.client.get(f"/review/{review_id}/edit")
+        self.assertEqual(edit_resp.status_code, 200)
+        edit_html = edit_resp.get_data(as_text=True)
+        for cls in (
+            'class="edit-review-card"',
+            'class="edit-review-product-preview"',
+            'class="preview-media"',
+            'class="preview-info"',
+            'class="preview-category"',
+            'class="review-form"',
+            'class="form-label"',
+        ):
+            self.assertIn(cls, edit_html)
+
 
 if __name__ == "__main__":
     unittest.main()

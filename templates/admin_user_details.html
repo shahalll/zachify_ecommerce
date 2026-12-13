@@ -173,6 +173,7 @@ User #{{ user.id }} - {{ user.username }} - Zachify Admin
                 </div>
 
                 {% if orders %}
+                <div class="admin-table-scroll">
                 <table class="product-table" style="margin: 0;">
                     <thead>
                         <tr>
@@ -215,6 +216,7 @@ User #{{ user.id }} - {{ user.username }} - Zachify Admin
                         {% endfor %}
                     </tbody>
                 </table>
+                </div>
                 {% else %}
                 <div style="text-align: center; padding: 48px 20px; color: #94a3b8;">
                     <div style="font-size: 40px; margin-bottom: 12px; opacity: 0.6;">🛍️</div>

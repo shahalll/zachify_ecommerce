@@ -55,8 +55,8 @@ UPI Payment Settings - Zachify Admin
                     </h3>
                     
                     <div style="display: flex; flex-direction: column; gap: 14px;">
-                        <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
-                            <div>
+                        <label class="admin-toggle-row">
+                            <div class="admin-toggle-copy">
                                 <span style="font-size: 15px; font-weight: 600; color: #ffffff;">📱 Enable UPI Payments</span>
                                 <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Allow customers to pay via UPI QR code and submit payment verification screenshots.</p>
                             </div>
@@ -64,13 +64,13 @@ UPI Payment Settings - Zachify Admin
                                 type="checkbox"
                                 name="is_upi_enabled"
                                 value="1"
-                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6;"
+                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6; flex-shrink: 0;"
                                 {% if settings.is_upi_enabled %}checked{% endif %}
                             >
                         </label>
 
-                        <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
-                            <div>
+                        <label class="admin-toggle-row">
+                            <div class="admin-toggle-copy">
                                 <span style="font-size: 15px; font-weight: 600; color: #ffffff;">💵 Enable Cash on Delivery (COD)</span>
                                 <p style="font-size: 12px; color: #94a3b8; margin: 2px 0 0 0;">Allow customers to pay in cash upon package delivery.</p>
                             </div>
@@ -78,7 +78,7 @@ UPI Payment Settings - Zachify Admin
                                 type="checkbox"
                                 name="is_cod_enabled"
                                 value="1"
-                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6;"
+                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #8b5cf6; flex-shrink: 0;"
                                 {% if settings.is_cod_enabled %}checked{% endif %}
                             >
                         </label>
@@ -116,8 +116,8 @@ UPI Payment Settings - Zachify Admin
                     </small>
 
                     <!-- QR Preview Box -->
-                    <div id="qrPreviewContainer" style="margin-top: 15px; padding: 16px; background: rgba(255,255,255,0.02); border: 1px dashed rgba(255,255,255,0.15); border-radius: 10px; display: flex; gap: 16px; align-items: center;">
-                        <div style="width: 130px; height: 130px; background: #ffffff; border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">
+                    <div id="qrPreviewContainer" class="admin-qr-preview">
+                        <div style="width: 130px; height: 130px; background: #ffffff; border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); flex-shrink: 0;">
                             {% if settings.upi_qr_image %}
                                 <img id="qrPreviewImg" src="{{ qr_image_url(settings.upi_qr_image) }}" alt="UPI QR Code" style="max-width: 100%; max-height: 100%; object-fit: contain;">
                             {% else %}
@@ -125,7 +125,7 @@ UPI Payment Settings - Zachify Admin
                                 <span id="noQrText" style="color: #64748b; font-size: 12px; text-align: center; font-weight: 600;">No QR Uploaded</span>
                             {% endif %}
                         </div>
-                        <div>
+                        <div style="min-width: 0; flex: 1 1 180px;">
                             <span style="font-size: 14px; font-weight: 700; color: #ffffff; display: block;">QR Code Preview</span>
                             <p style="font-size: 12px; color: #94a3b8; margin: 4px 0 0 0;">
                                 This QR code will be presented to customers during the UPI checkout step.

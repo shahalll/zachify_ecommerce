@@ -254,6 +254,37 @@ class AdvancedSearchFilteringTests(unittest.TestCase):
         self.assertIn("/products", res.headers["Location"])
         self.assertIn("search=Headphones", res.headers["Location"])
 
+    def test_search_results_template_renders_real_ratings_and_layout_safe_filter_js(self):
+        from flask import render_template
+
+        with ecommerce_app.app.app_context():
+            products = ecommerce_app.Product.query.order_by(ecommerce_app.Product.id.asc()).all()
+            categories = sorted({p.category for p in products if p.category})
+            with ecommerce_app.app.test_request_context("/search?q=Laptop"):
+                html = render_template(
+                    "search_results.html",
+                    products=products,
+                    search_query="Laptop",
+                    categories=categories,
+                    wishlist_ids=set(),
+                    cart_count=0,
+                    wishlist_count=0,
+                    current_user=None,
+                )
+
+        # Real ratings for reviewed products and clean empty state for unreviewed products
+        self.assertNotIn("(4.8)", html)
+        self.assertIn("5.0 · 1 review", html)
+        self.assertIn("3.0 · 1 review", html)
+        self.assertIn("(No reviews yet)", html)
+        self.assertIn("☆☆☆☆☆", html)
+        self.assertIn("out-of-stock", html)
+
+        # Filter JS clears inline display instead of forcing 'block' over card flex layout
+        self.assertIn("card.style.display = matches ? '' : 'none';", html)
+        self.assertIn("card.setAttribute('aria-hidden', matches ? 'false' : 'true');", html)
+        self.assertNotIn("card.style.display = matches ? 'block' : 'none';", html)
+
 
 if __name__ == "__main__":
     unittest.main()
