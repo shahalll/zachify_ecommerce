@@ -81,7 +81,10 @@
             <span class="welcome-user" title="{{ session['username'] }}">
                 Hi, {{ session["username"] }}
             </span>
-            <a href="{{ url_for('logout') }}" class="login-btn">Logout</a>
+            <form action="{{ url_for('logout') }}" method="POST" class="nav-logout-form" style="display: inline-flex; margin: 0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="login-btn" style="border: none; cursor: pointer; font-family: inherit;">Logout</button>
+            </form>
         {% else %}
             <a href="{{ url_for('register') }}" class="register-btn">Register</a>
             <a href="{{ url_for('login') }}" class="login-btn">Login</a>

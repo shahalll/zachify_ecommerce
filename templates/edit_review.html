@@ -17,11 +17,7 @@ Edit Review - {{ product.name }} - Zachify
     <div class="edit-review-card">
         <div class="edit-review-product-preview">
             <div class="preview-media">
-                {% if product.image.startswith('http://') or product.image.startswith('https://') %}
-                    <img src="{{ product.image }}" alt="{{ product.name }}">
-                {% else %}
-                    <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}">
-                {% endif %}
+                <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}">
             </div>
             <div class="preview-info">
                 <span class="preview-category">{{ product.category }}</span>

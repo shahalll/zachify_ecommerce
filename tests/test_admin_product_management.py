@@ -626,6 +626,41 @@ class AdminProductManagementTests(unittest.TestCase):
         self.assertNotIn(b"45000", res_cat.data)
         self.assertNotIn(b"secret-supplier-link", res_cat.data)
 
+    def test_admin_delete_modal_uses_safe_data_attributes(self):
+        """Admin dashboard and product listing use safe data attributes rather than inline onclick JS concatenation."""
+        with ecommerce_app.app.app_context():
+            special_prod = ecommerce_app.Product(
+                name='Laptop "16" & \'Pro\' <script>alert(1)</script>',
+                price=12999.0,
+                image="laptop.jpg",
+                category="electronics",
+                description="Special character test product",
+                stock=3,
+                is_active=True,
+            )
+            ecommerce_app.db.session.add(special_prod)
+            ecommerce_app.db.session.commit()
+            special_id = special_prod.id
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            for path in ("/admin", "/admin/products"):
+                html = client.get(path).get_data(as_text=True)
+                self.assertNotIn('onclick="openDeleteModal(', html, msg=f"Unsafe inline onclick found on {path}")
+                self.assertIn('class="delete-btn js-delete-product-btn"', html, msg=f"Missing safe class on {path}")
+                self.assertIn(f'data-product-id="{special_id}"', html, msg=f"Missing data-product-id on {path}")
+                self.assertIn("data-product-name=", html, msg=f"Missing data-product-name on {path}")
+                self.assertNotIn("<script>alert(1)</script>", html, msg=f"Unescaped script tag found on {path}")
+
+            del_res = client.post(f"/admin/product/{special_id}/delete", follow_redirects=False)
+            self.assertEqual(del_res.status_code, 302)
+
+        with ecommerce_app.app.app_context():
+            self.assertIsNone(ecommerce_app.db.session.get(ecommerce_app.Product, special_id))
+
 
 if __name__ == "__main__":
     unittest.main()

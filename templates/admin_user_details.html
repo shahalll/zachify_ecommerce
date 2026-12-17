@@ -142,7 +142,7 @@ User #{{ user.id }} - {{ user.username }} - Zachify Admin
                                 🔒 <strong>Lockout Protection Active:</strong> You are currently logged into this administrator account. You cannot revoke your own privileges.
                             </p>
                         </div>
-                    {% elif user.email and user.email.lower() == 'mhdshahal3182005@gmail.com' and user.is_admin %}
+                    {% elif user.email and user.email.lower() in get_protected_admin_emails() and user.is_admin %}
                         <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
                             <p style="color: #c4b5fd; font-size: 13px; margin: 0;">
                                 🛡️ <strong>Default Admin:</strong> This account is configured as a system administrator.

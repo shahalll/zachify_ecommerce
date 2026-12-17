@@ -182,13 +182,8 @@ Admin Dashboard - Zachify
                 <tr class="dash-prod-row" data-search="{{ product.name|lower }} {{ product.category|lower }} {{ product.id }} {{ (product.source_platform or '')|lower }}">
                     <td>
                         <div class="admin-product-thumb">
-                            {% if product.image.startswith('http://') or product.image.startswith('https://') %}
-                                <img src="{{ product.image }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                                <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
-                            {% else %}
-                                <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                                <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
-                            {% endif %}
+                            <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}" class="admin-thumb-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                            <span class="admin-thumb-placeholder" style="display:none;">🛍️</span>
                         </div>
                     </td>
                     <td style="color: #a78bfa; font-weight: 600;">#{{ product.id }}</td>
@@ -241,7 +236,7 @@ Admin Dashboard - Zachify
                         </a>
                     </td>
                     <td>
-                        <button type="button" class="delete-btn" onclick="openDeleteModal({{ product.id }}, '{{ product.name|replace("'", "\\'") }}')">
+                        <button type="button" class="delete-btn js-delete-product-btn" data-product-id="{{ product.id }}" data-product-name="{{ product.name }}">
                             Delete
                         </button>
                     </td>
@@ -308,9 +303,18 @@ Admin Dashboard - Zachify
 
     function openDeleteModal(productId, productName) {
         if (deleteNameSpan) deleteNameSpan.textContent = productName;
-        if (deleteForm) deleteForm.action = `/admin/product/${productId}/delete`;
+        if (deleteForm) deleteForm.action = `/admin/product/${encodeURIComponent(productId)}/delete`;
         if (deleteModal) deleteModal.classList.add('active');
     }
+
+    document.querySelectorAll('.js-delete-product-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            openDeleteModal(
+                btn.getAttribute('data-product-id'),
+                btn.getAttribute('data-product-name') || ''
+            );
+        });
+    });
 
     function closeDeleteModal() {
         if (deleteModal) deleteModal.classList.remove('active');

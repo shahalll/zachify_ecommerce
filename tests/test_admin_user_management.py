@@ -42,9 +42,9 @@ class AdminUserManagementTests(unittest.TestCase):
             )
             # System Default Admin
             self.default_admin = ecommerce_app.User(
-                username="shahal",
-                email="mhdshahal3182005@gmail.com",
-                password=ecommerce_app.generate_password_hash("shahal123"),
+                username="sysadmin",
+                email="system_admin@example.com",
+                password=ecommerce_app.generate_password_hash("AdminPass123!"),
                 is_admin=True,
                 created_at=datetime.utcnow(),
             )
@@ -122,7 +122,7 @@ class AdminUserManagementTests(unittest.TestCase):
         content = response.data.decode("utf-8")
         self.assertIn("jane_shopper", content)
         self.assertIn("store_admin", content)
-        self.assertIn("mhdshahal3182005@gmail.com", content)
+        self.assertIn("system_admin@example.com", content)
         self.assertIn("1 Order", content)
 
     def test_admin_users_search_filter(self):
@@ -181,12 +181,21 @@ class AdminUserManagementTests(unittest.TestCase):
             self.assertTrue(user.is_admin)
 
     def test_lockout_protection_prevent_default_admin_demotion(self):
+        from unittest.mock import patch
+
         self.login_as_admin()
-        # Attempt to demote default system admin
-        response = self.client.post(f"/admin/user/{self.default_admin_id}/toggle-admin", follow_redirects=True)
-        self.assertEqual(response.status_code, 200)
-        content = response.data.decode("utf-8")
-        self.assertIn("designated system administrator", content.lower())
+        # Verify DEFAULT_ADMIN_EMAILS is not populated with a hardcoded personal fallback
+        self.assertNotIn("mhdshahal3182005@gmail.com", ecommerce_app.DEFAULT_ADMIN_EMAILS)
+
+        # Configure protected default system admin via environment
+        with patch.dict(os.environ, {"DEFAULT_ADMIN_EMAILS": "system_admin@example.com"}):
+            details_html = self.client.get(f"/admin/user/{self.default_admin_id}").get_data(as_text=True)
+            self.assertIn("Default Admin", details_html)
+
+            response = self.client.post(f"/admin/user/{self.default_admin_id}/toggle-admin", follow_redirects=True)
+            self.assertEqual(response.status_code, 200)
+            content = response.data.decode("utf-8")
+            self.assertIn("designated system administrator", content.lower())
         with ecommerce_app.app.app_context():
             user = ecommerce_app.User.query.get(self.default_admin_id)
             self.assertTrue(user.is_admin)
@@ -195,6 +204,63 @@ class AdminUserManagementTests(unittest.TestCase):
         self.login_as_admin()
         response = self.client.get("/admin/user/999999")
         self.assertEqual(response.status_code, 404)
+
+    def test_admin_user_spending_excludes_cancelled_and_failed_orders(self):
+        from flask import template_rendered
+
+        with ecommerce_app.app.app_context():
+            # Existing order from setUp: status=Processing, payment_status=Pending, total_amount=4500.0 (valid COD/active)
+            cod_delivered = ecommerce_app.Order(
+                user_id=self.customer_id,
+                order_number="ZACH-SPEND-COD",
+                status="Delivered",
+                payment_method="Cash on Delivery",
+                payment_status="Pending",
+                total_amount=2500.0,
+            )
+            cancelled_ord = ecommerce_app.Order(
+                user_id=self.customer_id,
+                order_number="ZACH-SPEND-CANC",
+                status="Cancelled",
+                payment_method="UPI",
+                payment_status="Failed",
+                total_amount=8000.0,
+            )
+            failed_ord = ecommerce_app.Order(
+                user_id=self.customer_id,
+                order_number="ZACH-SPEND-FAIL",
+                status="Pending",
+                payment_method="UPI",
+                payment_status="Failed",
+                total_amount=3000.0,
+            )
+            ecommerce_app.db.session.add_all([cod_delivered, cancelled_ord, failed_ord])
+            ecommerce_app.db.session.commit()
+
+        self.login_as_admin()
+
+        captured = []
+
+        def record_context(sender, template, context, **extra):
+            if template.name == "admin_users.html":
+                captured.append(context)
+
+        template_rendered.connect(record_context, ecommerce_app.app)
+        try:
+            users_resp = self.client.get("/admin/users")
+        finally:
+            template_rendered.disconnect(record_context, ecommerce_app.app)
+
+        self.assertEqual(users_resp.status_code, 200)
+        self.assertEqual(len(captured), 1)
+        stats = captured[0]["user_order_stats"][self.customer_id]
+        self.assertEqual(stats["order_count"], 4)
+        self.assertEqual(stats["total_spent"], 7000.0)
+
+        details_html = self.client.get(f"/admin/user/{self.customer_id}").get_data(as_text=True)
+        self.assertIn("₹7000", details_html)
+        self.assertNotIn("₹18000", details_html)
+        self.assertNotIn("₹10000", details_html)
 
 
 if __name__ == "__main__":

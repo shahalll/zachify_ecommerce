@@ -259,6 +259,108 @@ class CheckoutUpgradeTests(unittest.TestCase):
                 o = ecommerce_app.Order.query.get(order_id)
                 self.assertEqual(o.status, "Shipped")
 
+    def test_atomic_reserve_product_stock_prevents_oversell_and_negative_stock(self):
+        """Atomic SQL stock reservation decrements safely and refuses insufficient/inactive/invalid quantities."""
+        with ecommerce_app.app.app_context():
+            # Product 2 starts with stock = 2
+            self.assertFalse(ecommerce_app.reserve_product_stock(self.p2_id, 0))
+            self.assertFalse(ecommerce_app.reserve_product_stock(self.p2_id, 3))
+            self.assertTrue(ecommerce_app.reserve_product_stock(self.p2_id, 2))
+            ecommerce_app.db.session.commit()
+
+            p2 = ecommerce_app.db.session.get(ecommerce_app.Product, self.p2_id)
+            self.assertEqual(p2.stock, 0)
+
+            # Second concurrent attempt for 1 unit must fail cleanly without going negative
+            self.assertFalse(ecommerce_app.reserve_product_stock(self.p2_id, 1))
+            ecommerce_app.db.session.rollback()
+
+            p2_after = ecommerce_app.db.session.get(ecommerce_app.Product, self.p2_id)
+            self.assertEqual(p2_after.stock, 0)
+
+            # Inactive products must also refuse stock reservation
+            p1 = ecommerce_app.db.session.get(ecommerce_app.Product, self.p1_id)
+            p1.is_active = False
+            ecommerce_app.db.session.commit()
+            self.assertFalse(ecommerce_app.reserve_product_stock(self.p1_id, 1))
+
+    def test_multi_product_checkout_rolls_back_completely_when_one_item_insufficient(self):
+        """Multi-item checkout rolls back earlier reserved items if any later item lacks stock."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.c1_id
+                session["username"] = "customer1"
+                # p1 (stock=5) is valid, p2 (stock=2) requests 5 -> insufficient
+                session["cart"] = {str(self.p1_id): 2, str(self.p2_id): 5}
+
+            response = client.post(
+                "/checkout",
+                data={
+                    "full_name": "Rollback Tester",
+                    "email": "rollback@example.com",
+                    "phone": "9876543210",
+                    "address": "123 Rollback Rd",
+                    "city": "Mumbai",
+                    "state": "Maharashtra",
+                    "pin": "400001",
+                    "payment_method": "cod",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"Insufficient stock available", response.data)
+
+        with ecommerce_app.app.app_context():
+            self.assertEqual(ecommerce_app.Order.query.count(), 0)
+            self.assertEqual(ecommerce_app.OrderItem.query.count(), 0)
+            self.assertEqual(ecommerce_app.OrderFulfillment.query.count(), 0)
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p1_id).stock, 5)
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p2_id).stock, 2)
+
+    def test_simulated_concurrent_reservation_conflict_rolls_back_entire_order(self):
+        """If atomic UPDATE returns False due to a concurrent stock claim, earlier reservations roll back."""
+        from unittest.mock import patch
+
+        original_reserve = ecommerce_app.reserve_product_stock
+        calls = []
+
+        def fail_on_second_product(product_id, quantity):
+            calls.append(product_id)
+            if product_id == self.p2_id:
+                return False
+            return original_reserve(product_id, quantity)
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.c1_id
+                session["username"] = "customer1"
+                session["cart"] = {str(self.p1_id): 1, str(self.p2_id): 1}
+
+            with patch.object(ecommerce_app, "reserve_product_stock", side_effect=fail_on_second_product):
+                response = client.post(
+                    "/checkout",
+                    data={
+                        "full_name": "Race Buyer",
+                        "email": "race@example.com",
+                        "phone": "9876543210",
+                        "address": "10 Race St",
+                        "city": "Pune",
+                        "state": "MH",
+                        "pin": "411001",
+                        "payment_method": "cod",
+                    },
+                    follow_redirects=True,
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"Insufficient stock available", response.data)
+
+        self.assertEqual(calls, sorted([self.p1_id, self.p2_id]))
+        with ecommerce_app.app.app_context():
+            self.assertEqual(ecommerce_app.Order.query.count(), 0)
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p1_id).stock, 5)
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p2_id).stock, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

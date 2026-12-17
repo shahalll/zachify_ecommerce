@@ -77,11 +77,7 @@ Order Confirmation - Zachify
                     {% for item in order.items %}
                     <div class="success-item-row">
                         <div class="success-item-media">
-                            {% if item.product_image.startswith('http://') or item.product_image.startswith('https://') %}
-                                <img src="{{ item.product_image }}" alt="{{ item.product_name }}">
-                            {% else %}
-                                <img src="{{ url_for('static', filename='images/' + item.product_image) }}" alt="{{ item.product_name }}">
-                            {% endif %}
+                            <img src="{{ product_image_url(item.product_image) }}" alt="{{ item.product_name }}">
                         </div>
                         <div class="success-item-details">
                             <h4>{{ item.product_name }}</h4>

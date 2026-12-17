@@ -137,8 +137,12 @@
                         <input type="email" name="email" value="{{ user.email }}">
                     </label>
                     <label>
+                        Current Password
+                        <input type="password" name="current_password" placeholder="Required when changing email or password">
+                    </label>
+                    <label>
                         New Password
-                        <input type="password" name="password" placeholder="Leave blank to keep current">
+                        <input type="password" name="password" placeholder="Leave blank to keep current (min 8 chars)">
                     </label>
                     <button type="submit" class="action-btn primary full-width">Save Changes</button>
                 </form>

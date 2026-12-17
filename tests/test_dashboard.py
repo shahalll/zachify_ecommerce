@@ -83,3 +83,64 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertIn(b"Zach", response.data)
         self.assertIn(b"Test Laptop", response.data)
         self.assertIn(b"Processing", response.data)
+
+    def test_dashboard_total_spent_excludes_cancelled_and_failed_orders(self):
+        with ecommerce_app.app.app_context():
+            user = ecommerce_app.User(
+                username="SpendCheck",
+                email="spendcheck@example.com",
+                password=ecommerce_app.generate_password_hash("secret123"),
+                created_at=datetime.utcnow(),
+            )
+            ecommerce_app.db.session.add(user)
+            ecommerce_app.db.session.flush()
+
+            orders = [
+                ecommerce_app.Order(
+                    user_id=user.id,
+                    order_number="ORD-PAID-01",
+                    status="Delivered",
+                    payment_method="UPI",
+                    payment_status="Paid",
+                    total_amount=2500.0,
+                ),
+                ecommerce_app.Order(
+                    user_id=user.id,
+                    order_number="ORD-COD-01",
+                    status="Processing",
+                    payment_method="Cash on Delivery",
+                    payment_status="Pending",
+                    total_amount=1500.0,
+                ),
+                ecommerce_app.Order(
+                    user_id=user.id,
+                    order_number="ORD-CANC-01",
+                    status="Cancelled",
+                    payment_method="UPI",
+                    payment_status="Paid",
+                    total_amount=9000.0,
+                ),
+                ecommerce_app.Order(
+                    user_id=user.id,
+                    order_number="ORD-FAIL-01",
+                    status="Pending",
+                    payment_method="UPI",
+                    payment_status="Failed",
+                    total_amount=7000.0,
+                ),
+            ]
+            ecommerce_app.db.session.add_all(orders)
+            ecommerce_app.db.session.commit()
+            user_id = user.id
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = user_id
+                session["username"] = "SpendCheck"
+
+            html = client.get("/dashboard").get_data(as_text=True)
+
+        self.assertIn("₹4000", html)
+        self.assertNotIn("₹20000", html)
+        self.assertNotIn("₹13000", html)
+        self.assertNotIn("₹11000", html)

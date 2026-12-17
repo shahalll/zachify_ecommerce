@@ -215,7 +215,7 @@ Admin Products - Zachify
                         </a>
                     </td>
                     <td>
-                        <button type="button" class="delete-btn" style="padding: 6px 12px; font-size: 13px;" onclick="openDeleteModal({{ product.id }}, '{{ product.name|replace("'", "\\'") }}')">
+                        <button type="button" class="delete-btn js-delete-product-btn" style="padding: 6px 12px; font-size: 13px;" data-product-id="{{ product.id }}" data-product-name="{{ product.name }}">
                             🗑️ Delete
                         </button>
                     </td>
@@ -319,9 +319,18 @@ Admin Products - Zachify
 
     function openDeleteModal(productId, productName) {
         if (deleteNameSpan) deleteNameSpan.textContent = productName;
-        if (deleteForm) deleteForm.action = `/admin/product/${productId}/delete`;
+        if (deleteForm) deleteForm.action = `/admin/product/${encodeURIComponent(productId)}/delete`;
         if (deleteModal) deleteModal.classList.add('active');
     }
+
+    document.querySelectorAll('.js-delete-product-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            openDeleteModal(
+                btn.getAttribute('data-product-id'),
+                btn.getAttribute('data-product-name') || ''
+            );
+        });
+    });
 
     function closeDeleteModal() {
         if (deleteModal) deleteModal.classList.remove('active');

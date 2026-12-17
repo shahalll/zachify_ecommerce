@@ -16,11 +16,7 @@
             <div class="details-ambient-glow"></div>
             <div class="details-image-wrapper">
                 <span class="badge-new details-badge">FLAGSHIP</span>
-                {% if product.image.startswith('http://') or product.image.startswith('https://') %}
-                    <img src="{{ product.image }}" alt="{{ product.name }}" class="floating-detail-img">
-                {% else %}
-                    <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}" class="floating-detail-img">
-                {% endif %}
+                <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}" class="floating-detail-img">
             </div>
         </div>
 
@@ -31,13 +27,15 @@
             <h1 class="details-title">{{ product.name }}</h1>
 
             <div class="details-rating-bar">
+                {% if review_count > 0 %}
                 <span class="stars" style="color: #fbbf24; letter-spacing: 2px;">
-                    {% if review_count > 0 %}
-                        {{ "★" * (average_rating|round|int) }}{{ "☆" * (5 - (average_rating|round|int)) }}
-                    {% else %}
-                        ★★★★★
-                    {% endif %}
+                    {{ "★" * (average_rating|round|int) }}{{ "☆" * (5 - (average_rating|round|int)) }}
                 </span>
+                {% else %}
+                <span class="stars stars-empty" style="color: #64748B; letter-spacing: 2px;">
+                    ☆☆☆☆☆
+                </span>
+                {% endif %}
                 <span class="rating-text">
                     {% if review_count > 0 %}
                         {{ "%.1f"|format(average_rating) }} ({{ review_count }} {% if review_count == 1 %}review{% else %}reviews{% endif %})

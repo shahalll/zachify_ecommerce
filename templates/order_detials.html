@@ -290,11 +290,7 @@ Order #{{ order.order_number }} - Zachify
         {% for item in order.items %}
         <div class="order-item">
             <div class="order-product">
-                {% if item.product_image.startswith('http://') or item.product_image.startswith('https://') %}
-                    <img src="{{ item.product_image }}" alt="{{ item.product_name }}">
-                {% else %}
-                    <img src="{{ url_for('static', filename='images/' + item.product_image) }}" alt="{{ item.product_name }}">
-                {% endif %}
+                <img src="{{ product_image_url(item.product_image) }}" alt="{{ item.product_name }}">
 
                 <div>
                     <h3>{{ item.product_name }}</h3>

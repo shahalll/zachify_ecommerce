@@ -649,6 +649,81 @@ class HomepageLayoutAndResponsiveTests(unittest.TestCase):
             self.assertIn('class="login-card"', auth_html)
             self.assertIn('class="login-header"', auth_html)
 
+    def test_batch_c_product_image_url_standardization_across_templates(self):
+        cld_url = "https://res.cloudinary.com/demo/image/upload/v1/zachify/watch.jpg"
+        with ecommerce_app.app.test_request_context():
+            self.assertEqual(ecommerce_app.product_image_url(None), "/static/images/laptop.jpg")
+            self.assertEqual(ecommerce_app.product_image_url("   "), "/static/images/laptop.jpg")
+            self.assertEqual(ecommerce_app.product_image_url("laptop.png"), "/static/images/laptop.png")
+            self.assertEqual(ecommerce_app.product_image_url("/static/custom.png"), "/static/custom.png")
+            self.assertEqual(ecommerce_app.product_image_url(cld_url), cld_url)
+
+        with ecommerce_app.app.app_context():
+            prod = ecommerce_app.Product.query.order_by(ecommerce_app.Product.id.asc()).first()
+            prod.image = cld_url
+            order = ecommerce_app.Order(
+                user_id=self.customer_id,
+                order_number="ORD-BATCHC-IMG",
+                status="Processing",
+                payment_method="Cash on Delivery",
+                payment_status="Pending",
+                total_amount=prod.price,
+                created_at=datetime.utcnow(),
+            )
+            ecommerce_app.db.session.add(order)
+            ecommerce_app.db.session.flush()
+            item = ecommerce_app.OrderItem(
+                order_id=order.id,
+                product_id=prod.id,
+                product_name=prod.name,
+                product_image=cld_url,
+                quantity=1,
+                unit_price=prod.price,
+                total_price=prod.price,
+            )
+            review = ecommerce_app.Review(
+                user_id=self.customer_id,
+                product_id=prod.id,
+                rating=5,
+                comment="Great image rendering.",
+                created_at=datetime.utcnow(),
+            )
+            ecommerce_app.db.session.add_all([item, review])
+            ecommerce_app.db.session.commit()
+            prod_id = prod.id
+            order_id = order.id
+            review_id = review.id
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = self.customer_id
+            sess["username"] = "layout_buyer"
+            sess["cart"] = {str(prod_id): 1}
+
+        for path in (
+            f"/product/{prod_id}",
+            "/checkout",
+            f"/order-success/{order_id}",
+            "/orders",
+            f"/order_details/{order_id}",
+            f"/review/{review_id}/edit",
+        ):
+            html = self.client.get(path).get_data(as_text=True)
+            self.assertIn(f'src="{cld_url}"', html, msg=f"Missing standardized image URL on {path}")
+            self.assertNotIn(f"/static/images/{cld_url}", html, msg=f"Double-prefixed URL on {path}")
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = self.admin_id
+            sess["username"] = "layout_admin"
+
+        for admin_path in (
+            "/admin",
+            f"/admin/order/{order_id}",
+            f"/admin/product/{prod_id}/edit",
+        ):
+            html = self.client.get(admin_path).get_data(as_text=True)
+            self.assertIn(f'src="{cld_url}"', html, msg=f"Missing standardized image URL on {admin_path}")
+            self.assertNotIn(f"/static/images/{cld_url}", html, msg=f"Double-prefixed URL on {admin_path}")
+
 
 if __name__ == "__main__":
     unittest.main()

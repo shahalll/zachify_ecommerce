@@ -431,6 +431,327 @@ class UpiPaymentVerificationTests(unittest.TestCase):
             self.assertEqual(res.status_code, 200)
             self.assertIn(b"Invalid WhatsApp number format", res.data)
 
+    def test_upi_payment_rejection_cancels_order_restores_stock_once_and_syncs_fulfillment(self):
+        """Rejecting UPI payment cancels order, restores stock once, syncs fulfillment, and avoids double restoration."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.c1_id
+                session["username"] = "customer1"
+                session["cart"] = {str(self.prod_id): 3}
+
+            fake_screenshot = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIFupi-proof-bytes")
+            checkout_res = client.post(
+                "/checkout",
+                data={
+                    "full_name": "Aarav Sharma",
+                    "email": "cust1@example.com",
+                    "phone": "9876543210",
+                    "address": "42 Marine Drive",
+                    "city": "Mumbai",
+                    "state": "Maharashtra",
+                    "pin": "400001",
+                    "payment_method": "upi",
+                    "payment_reference": "UTR555666777888",
+                    "payment_screenshot": (fake_screenshot, "proof.jpg"),
+                },
+                content_type="multipart/form-data",
+                follow_redirects=False,
+            )
+            self.assertEqual(checkout_res.status_code, 302)
+
+        with ecommerce_app.app.app_context():
+            order = ecommerce_app.Order.query.filter_by(user_id=self.c1_id).first()
+            self.assertIsNotNone(order)
+            order_id = order.id
+            prod = ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id)
+            self.assertEqual(prod.stock, 7)
+            self.assertEqual(order.payment_status, "Verification Required")
+            self.assertEqual(order.status, "Pending")
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "adminuser"
+
+            reject_res = client.post(
+                f"/admin/order/{order_id}/verify-payment",
+                data={"action": "reject", "admin_notes": "UTR not found in statement"},
+                follow_redirects=True,
+            )
+            self.assertEqual(reject_res.status_code, 200)
+            self.assertIn(b"marked as &#39;Failed&#39;", reject_res.data)
+
+            # Repeat rejection must NOT restore stock a second time
+            repeat_res = client.post(
+                f"/admin/order/{order_id}/verify-payment",
+                data={"action": "reject", "admin_notes": "Repeated rejection check"},
+                follow_redirects=True,
+            )
+            self.assertEqual(repeat_res.status_code, 200)
+
+        with ecommerce_app.app.app_context():
+            updated_order = ecommerce_app.db.session.get(ecommerce_app.Order, order_id)
+            prod = ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id)
+            self.assertEqual(updated_order.payment_status, "Failed")
+            self.assertEqual(updated_order.status, "Cancelled")
+            self.assertEqual(updated_order.payment_notes, "Repeated rejection check")
+            self.assertEqual(prod.stock, 10)
+            self.assertEqual(updated_order.effective_fulfillment_status, "Cancelled")
+            self.assertFalse(updated_order.is_ready_to_fulfill)
+            for ful in updated_order.fulfillments:
+                self.assertEqual(ful.fulfillment_status, "Cancelled")
+
+    def test_rejecting_already_cancelled_order_does_not_double_restore_stock(self):
+        """If an order was already cancelled (stock restored), rejecting payment must not restore stock again."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.c1_id
+                session["username"] = "customer1"
+                session["cart"] = {str(self.prod_id): 2}
+
+            client.post(
+                "/checkout",
+                data={
+                    "full_name": "Aarav Sharma",
+                    "email": "cust1@example.com",
+                    "phone": "9876543210",
+                    "address": "42 Marine Drive",
+                    "city": "Mumbai",
+                    "state": "Maharashtra",
+                    "pin": "400001",
+                    "payment_method": "upi",
+                    "payment_reference": "UTR111222333444",
+                },
+            )
+
+        with ecommerce_app.app.app_context():
+            order = ecommerce_app.Order.query.filter_by(user_id=self.c1_id).first()
+            order_id = order.id
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 8)
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "adminuser"
+
+            # Cancel first via admin_order_details (restores stock 8 -> 10)
+            client.post(f"/admin/order/{order_id}", data={"status": "Cancelled"})
+            with ecommerce_app.app.app_context():
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 10)
+
+            # Now reject payment on already cancelled order -> stock must stay 10
+            client.post(
+                f"/admin/order/{order_id}/verify-payment",
+                data={"action": "reject", "admin_notes": "Late rejection after cancel"},
+            )
+
+        with ecommerce_app.app.app_context():
+            order = ecommerce_app.db.session.get(ecommerce_app.Order, order_id)
+            prod = ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id)
+            self.assertEqual(order.status, "Cancelled")
+            self.assertEqual(order.payment_status, "Failed")
+            self.assertEqual(prod.stock, 10)
+
+    def test_quick_status_blocks_failed_and_cancelled_but_allows_valid_cod_and_paid(self):
+        """Quick /status endpoint blocks failed/cancelled orders while preserving COD and Paid transitions."""
+        with ecommerce_app.app.app_context():
+            failed_packed = ecommerce_app.Order(
+                user_id=self.c1_id,
+                order_number="ZACH-FAIL-PACK",
+                status="Packed",
+                payment_method="UPI",
+                payment_status="Failed",
+                total_amount=1999.0,
+            )
+            failed_shipped = ecommerce_app.Order(
+                user_id=self.c1_id,
+                order_number="ZACH-FAIL-SHIP",
+                status="Shipped",
+                payment_method="UPI",
+                payment_status="Failed",
+                total_amount=1999.0,
+            )
+            cancelled_order = ecommerce_app.Order(
+                user_id=self.c1_id,
+                order_number="ZACH-CANC-QUICK",
+                status="Cancelled",
+                payment_method="Cash on Delivery",
+                payment_status="Pending",
+                total_amount=1999.0,
+            )
+            cod_order = ecommerce_app.Order(
+                user_id=self.c1_id,
+                order_number="ZACH-COD-QUICK",
+                status="Packed",
+                payment_method="Cash on Delivery",
+                payment_status="Pending",
+                total_amount=1999.0,
+            )
+            paid_order = ecommerce_app.Order(
+                user_id=self.c1_id,
+                order_number="ZACH-PAID-QUICK",
+                status="Shipped",
+                payment_method="UPI",
+                payment_status="Paid",
+                total_amount=1999.0,
+            )
+            ecommerce_app.db.session.add_all([failed_packed, failed_shipped, cancelled_order, cod_order, paid_order])
+            ecommerce_app.db.session.commit()
+            ids = {
+                "failed_packed": failed_packed.id,
+                "failed_shipped": failed_shipped.id,
+                "cancelled": cancelled_order.id,
+                "cod": cod_order.id,
+                "paid": paid_order.id,
+            }
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "adminuser"
+
+            # Failed orders must NOT advance to Shipped or Delivered
+            res_fp = client.post(f"/admin/order/{ids['failed_packed']}/status", follow_redirects=True)
+            self.assertIn(b"payment verification failed", res_fp.data)
+            res_fs = client.post(f"/admin/order/{ids['failed_shipped']}/status", follow_redirects=True)
+            self.assertIn(b"payment verification failed", res_fs.data)
+
+            # Cancelled order must NOT reactivate
+            res_c = client.post(f"/admin/order/{ids['cancelled']}/status", follow_redirects=True)
+            self.assertIn(b"Cannot advance status for cancelled", res_c.data)
+
+            # Valid COD and Paid orders advance normally
+            client.post(f"/admin/order/{ids['cod']}/status")
+            client.post(f"/admin/order/{ids['paid']}/status")
+
+        with ecommerce_app.app.app_context():
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Order, ids["failed_packed"]).status, "Packed")
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Order, ids["failed_shipped"]).status, "Shipped")
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Order, ids["cancelled"]).status, "Cancelled")
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Order, ids["cod"]).status, "Shipped")
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Order, ids["paid"]).status, "Delivered")
+
+    def test_upi_checkout_proof_validation_and_orphan_cleanup(self):
+        """UPI checkout requires UTR or valid screenshot, preserves COD, and leaves no orphan uploads on DB failure."""
+        from unittest.mock import patch
+
+        before_files = set(os.listdir(ecommerce_app.PAYMENT_UPLOAD_FOLDER))
+        valid_jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIFupi-proof-valid-bytes"
+
+        def _base_form(**overrides):
+            data = {
+                "full_name": "Proof Buyer",
+                "email": "cust1@example.com",
+                "phone": "9876543210",
+                "address": "42 Marine Drive",
+                "city": "Mumbai",
+                "state": "Maharashtra",
+                "pin": "400001",
+                "payment_method": "upi",
+            }
+            data.update(overrides)
+            return data
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.c1_id
+                session["username"] = "customer1"
+                session["cart"] = {str(self.prod_id): 1}
+
+            # 1. Both UTR and screenshot missing -> fails cleanly without deducting stock or creating order
+            res_empty = client.post("/checkout", data=_base_form(), follow_redirects=True)
+            self.assertEqual(res_empty.status_code, 200)
+            self.assertIn(b"UPI Transaction ID / UTR or upload a payment screenshot", res_empty.data)
+
+            # 2. Whitespace-only UTR without screenshot -> fails cleanly
+            res_ws = client.post("/checkout", data=_base_form(payment_reference="   \t  "), follow_redirects=True)
+            self.assertEqual(res_ws.status_code, 200)
+            self.assertIn(b"UPI Transaction ID / UTR or upload a payment screenshot", res_ws.data)
+
+            # 3. Invalid screenshot without UTR -> rejected
+            res_bad_file = client.post(
+                "/checkout",
+                data=_base_form(payment_screenshot=(io.BytesIO(b"plain-text-not-png"), "fake.png")),
+                content_type="multipart/form-data",
+                follow_redirects=True,
+            )
+            self.assertIn(b"Invalid screenshot image format", res_bad_file.data)
+
+            with ecommerce_app.app.app_context():
+                self.assertEqual(ecommerce_app.Order.query.count(), 0)
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 10)
+                self.assertEqual(set(os.listdir(ecommerce_app.PAYMENT_UPLOAD_FOLDER)), before_files)
+
+            # 4. Screenshot only (no UTR) -> succeeds
+            res_scr_only = client.post(
+                "/checkout",
+                data=_base_form(payment_screenshot=(io.BytesIO(valid_jpeg), "only_shot.jpg")),
+                content_type="multipart/form-data",
+                follow_redirects=False,
+            )
+            self.assertEqual(res_scr_only.status_code, 302)
+            self.assertIn("/order-success/", res_scr_only.headers["Location"])
+
+            with ecommerce_app.app.app_context():
+                ord1 = ecommerce_app.Order.query.order_by(ecommerce_app.Order.id.desc()).first()
+                self.assertIsNone(ord1.payment_reference)
+                self.assertIsNotNone(ord1.payment_screenshot)
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 9)
+                saved_scr1 = os.path.join(ecommerce_app.PAYMENT_UPLOAD_FOLDER, ord1.payment_screenshot)
+                if os.path.exists(saved_scr1):
+                    os.remove(saved_scr1)
+
+            # 5. UTR only (trimmed whitespace, no screenshot) -> succeeds
+            with client.session_transaction() as session:
+                session["cart"] = {str(self.prod_id): 1}
+
+            res_utr_only = client.post(
+                "/checkout",
+                data=_base_form(payment_reference="  UTR999888777666  "),
+                follow_redirects=False,
+            )
+            self.assertEqual(res_utr_only.status_code, 302)
+            with ecommerce_app.app.app_context():
+                ord2 = ecommerce_app.Order.query.order_by(ecommerce_app.Order.id.desc()).first()
+                self.assertEqual(ord2.payment_reference, "UTR999888777666")
+                self.assertIsNone(ord2.payment_screenshot)
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 8)
+
+            # 6. COD without proof -> succeeds
+            with client.session_transaction() as session:
+                session["cart"] = {str(self.prod_id): 1}
+
+            res_cod = client.post(
+                "/checkout",
+                data=_base_form(payment_method="cod"),
+                follow_redirects=False,
+            )
+            self.assertEqual(res_cod.status_code, 302)
+            with ecommerce_app.app.app_context():
+                ord3 = ecommerce_app.Order.query.order_by(ecommerce_app.Order.id.desc()).first()
+                self.assertEqual(ord3.payment_method, "Cash on Delivery")
+                self.assertEqual(ord3.payment_status, "Pending")
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 7)
+
+            # 7. DB commit failure after screenshot upload -> rolls back stock/order AND deletes orphan screenshot file
+            with client.session_transaction() as session:
+                session["cart"] = {str(self.prod_id): 1}
+
+            with patch.object(ecommerce_app.db.session, "commit", side_effect=RuntimeError("simulated commit error")):
+                res_db_fail = client.post(
+                    "/checkout",
+                    data=_base_form(payment_screenshot=(io.BytesIO(valid_jpeg), "orphan_guard.jpg")),
+                    content_type="multipart/form-data",
+                    follow_redirects=True,
+                )
+            self.assertEqual(res_db_fail.status_code, 200)
+            self.assertIn(b"unexpected error occurred", res_db_fail.data)
+
+            with ecommerce_app.app.app_context():
+                self.assertEqual(ecommerce_app.Order.query.count(), 3)
+                self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.prod_id).stock, 7)
+                self.assertEqual(set(os.listdir(ecommerce_app.PAYMENT_UPLOAD_FOLDER)), before_files)
+
 
 if __name__ == "__main__":
     unittest.main()

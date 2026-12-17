@@ -187,10 +187,18 @@ class Phase1StabilizationTests(unittest.TestCase):
         self.assertEqual(res_login.status_code, 200)
         self.assertIn(b"Welcome back, newbuyer!", res_login.data)
 
-        # Logout
-        self.client.get("/logout")
+        # GET /logout must be rejected (CSRF/logout protection) and keep session intact
+        get_logout = self.client.get("/logout")
+        self.assertEqual(get_logout.status_code, 405)
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess.get("user_id"), u.id)
+
+        # POST /logout logs user out cleanly
+        post_logout = self.client.post("/logout")
+        self.assertEqual(post_logout.status_code, 302)
         with self.client.session_transaction() as sess:
             self.assertNotIn("user_id", sess)
+            self.assertNotIn("username", sess)
 
         # Hardcoded legacy fallback credentials must NOT auto-create or log in admin
         res_fallback = self.client.post(
@@ -574,6 +582,265 @@ class Phase1StabilizationTests(unittest.TestCase):
             u = ecommerce_app.db.session.get(ecommerce_app.User, self.customer_id)
             self.assertEqual(u.email, "phase1cust@example.com")
             self.assertEqual(u.username, "phase1_customer")
+
+    # 12. Batch A3: Registration Validation, Profile Update Security, Login Session Rotation, POST Logout & Health
+    def test_batch_a3_auth_validation_profile_security_session_rotation_and_health(self):
+        from unittest.mock import patch
+
+        # A. Registration email & password strength validation
+        bad_email_res = self.client.post(
+            "/register",
+            data={
+                "username": "BadEmail",
+                "email": "not-an-email",
+                "password": "StrongPassword!1",
+                "confirm_password": "StrongPassword!1",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Please enter a valid email address.", bad_email_res.data)
+
+        short_pwd_res = self.client.post(
+            "/register",
+            data={
+                "username": "ShortPwd",
+                "email": "shortpwd@example.com",
+                "password": "short7",
+                "confirm_password": "short7",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Password must be at least 8 characters long.", short_pwd_res.data)
+
+        # Normalized registration succeeds & duplicate case-insensitive email rejected
+        ok_reg = self.client.post(
+            "/register",
+            data={
+                "username": "NormBuyer",
+                "email": "  NormBuyer@Example.COM ",
+                "password": "ValidPassword123",
+                "confirm_password": "ValidPassword123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Registration successful!", ok_reg.data)
+        with ecommerce_app.app.app_context():
+            reg_user = ecommerce_app.User.query.filter_by(email="normbuyer@example.com").first()
+            self.assertIsNotNone(reg_user)
+            reg_user_id = reg_user.id
+
+        dup_reg = self.client.post(
+            "/register",
+            data={
+                "username": "NormBuyer2",
+                "email": "NORMBUYER@example.com",
+                "password": "ValidPassword123",
+                "confirm_password": "ValidPassword123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Email already registered.", dup_reg.data)
+
+        # B. Session fixation protection on login + cart preservation
+        with self.client.session_transaction() as sess:
+            sess["fixated_key"] = "attacker_value"
+            sess["cart"] = {str(self.prod_mid_id): 2}
+
+        bad_login = self.client.post(
+            "/login",
+            data={"email": "normbuyer@example.com", "password": "WrongPassword!"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid Email/Username or Password", bad_login.data)
+
+        ok_login = self.client.post(
+            "/login",
+            data={"email": "normbuyer@example.com", "password": "ValidPassword123"},
+            follow_redirects=False,
+        )
+        self.assertEqual(ok_login.status_code, 302)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn("fixated_key", sess)
+            self.assertEqual(sess.get("user_id"), reg_user_id)
+            self.assertEqual(sess.get("cart"), {str(self.prod_mid_id): 2})
+            self.assertTrue(sess.get("_session_nonce"))
+
+        # C. Profile update security (no partial updates, current password required for email/password)
+        # Username-only update works without changing password
+        uname_only = self.client.post(
+            "/dashboard",
+            data={
+                "profile_form": "1",
+                "username": "NormUpdated",
+                "email": "normbuyer@example.com",
+                "password": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Profile updated successfully.", uname_only.data)
+
+        # Verify original password still works (empty password field did not overwrite it)
+        with ecommerce_app.app.app_context():
+            u_after_uname = ecommerce_app.db.session.get(ecommerce_app.User, reg_user_id)
+            self.assertEqual(u_after_uname.username, "NormUpdated")
+            self.assertTrue(ecommerce_app.verify_user_password(u_after_uname, "ValidPassword123"))
+
+        # Attempting email or password change without current_password or with wrong current_password fails with zero partial update
+        no_curr_pwd = self.client.post(
+            "/dashboard",
+            data={
+                "profile_form": "1",
+                "username": "ShouldNotApply",
+                "email": "newemail@example.com",
+                "password": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Please enter your current password", no_curr_pwd.data)
+
+        wrong_curr_pwd = self.client.post(
+            "/dashboard",
+            data={
+                "profile_form": "1",
+                "username": "ShouldNotApply",
+                "email": "normbuyer@example.com",
+                "current_password": "WrongPassword999",
+                "password": "NewValidPassword9",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Current password is incorrect.", wrong_curr_pwd.data)
+
+        with ecommerce_app.app.app_context():
+            u_unchanged = ecommerce_app.db.session.get(ecommerce_app.User, reg_user_id)
+            self.assertEqual(u_unchanged.username, "NormUpdated")
+            self.assertEqual(u_unchanged.email, "normbuyer@example.com")
+            self.assertTrue(ecommerce_app.verify_user_password(u_unchanged, "ValidPassword123"))
+
+        # Short new password fails even with valid current password
+        short_new_pwd = self.client.post(
+            "/dashboard",
+            data={
+                "profile_form": "1",
+                "username": "NormUpdated",
+                "email": "normbuyer@example.com",
+                "current_password": "ValidPassword123",
+                "password": "abc",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Password must be at least 8 characters long.", short_new_pwd.data)
+
+        # Valid email & password update with correct current password succeeds
+        valid_prof = self.client.post(
+            "/dashboard",
+            data={
+                "profile_form": "1",
+                "username": "NormFinal",
+                "email": "  NormFinal@Example.com ",
+                "current_password": "ValidPassword123",
+                "password": "BrandNewPassword!8",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Profile updated successfully.", valid_prof.data)
+        with ecommerce_app.app.app_context():
+            u_final = ecommerce_app.db.session.get(ecommerce_app.User, reg_user_id)
+            self.assertEqual(u_final.username, "NormFinal")
+            self.assertEqual(u_final.email, "normfinal@example.com")
+            self.assertTrue(ecommerce_app.verify_user_password(u_final, "BrandNewPassword!8"))
+
+        # D. CSRF enforcement on POST /logout + rejection of GET /logout
+        ecommerce_app.app.config["WTF_CSRF_ENABLED"] = True
+        self.assertEqual(self.client.get("/logout").status_code, 405)
+        self.assertEqual(self.client.post("/logout").status_code, 400)
+
+        home_html = self.client.get("/").get_data(as_text=True)
+        self.assertIn('action="/logout" method="POST"', home_html)
+        logout_match = re.search(
+            r'action="/logout"[^>]*>.*?name="csrf_token"[^>]*value="([^"]+)"',
+            home_html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(logout_match, "Expected CSRF token inside navbar logout form")
+        valid_logout = self.client.post(
+            "/logout",
+            data={"csrf_token": logout_match.group(1)},
+            follow_redirects=False,
+        )
+        self.assertEqual(valid_logout.status_code, 302)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn("user_id", sess)
+            self.assertNotIn("username", sess)
+
+        # E. Health endpoint (200 healthy, 503 safe error without leaking internal URI/secret)
+        healthy_res = self.client.get("/health")
+        self.assertEqual(healthy_res.status_code, 200)
+        self.assertEqual(healthy_res.get_json(), {"status": "ok", "database": "connected"})
+
+        with patch.object(
+            ecommerce_app.db.session,
+            "execute",
+            side_effect=RuntimeError("postgresql://secretuser:secretpass@db.internal:5432/prod"),
+        ):
+            unhealthy_res = self.client.get("/health")
+        self.assertEqual(unhealthy_res.status_code, 503)
+        self.assertEqual(unhealthy_res.get_json(), {"status": "error", "database": "unavailable"})
+        raw_body = unhealthy_res.get_data(as_text=True)
+        self.assertNotIn("secretpass", raw_body)
+        self.assertNotIn("postgresql://", raw_body)
+
+    # 13. Batch C: Security Headers & Login Rate Limiting
+    def test_batch_c_login_rate_limiting_and_security_headers(self):
+        # Verify defensive security headers across public and API responses
+        for path in ("/", "/login", "/health"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+            self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+            csp = resp.headers.get("Content-Security-Policy", "")
+            self.assertIn("default-src 'self'", csp)
+            self.assertIn("frame-ancestors 'none'", csp)
+            self.assertIn("img-src 'self' http: https: data: blob:", csp)
+
+        # Exceed per-account failed login limit (5 attempts)
+        for _ in range(ecommerce_app.LOGIN_RATE_LIMIT_MAX_ATTEMPTS):
+            fail_res = self.client.post(
+                "/login",
+                data={"email": "phase1cust@example.com", "password": "wrong-password"},
+            )
+            self.assertEqual(fail_res.status_code, 200)
+            self.assertIn(b"Invalid Email/Username or Password", fail_res.data)
+
+        # 6th attempt even with VALID password is rate-limited with 429
+        limited_res = self.client.post(
+            "/login",
+            data={"email": "phase1cust@example.com", "password": "custpass123"},
+        )
+        self.assertEqual(limited_res.status_code, 429)
+        self.assertIn(b"Too many failed login attempts", limited_res.data)
+
+        # Another legitimate user is NOT locked out by the first account's rate limit
+        other_res = self.client.post(
+            "/login",
+            data={"email": "othercust@example.com", "password": "custpass123"},
+            follow_redirects=False,
+        )
+        self.assertEqual(other_res.status_code, 302)
+
+        # Simulated window expiration restores access cleanly without permanent lockout
+        with ecommerce_app._login_attempts_lock:
+            expired_ts = ecommerce_app.time.monotonic() - (ecommerce_app.LOGIN_RATE_LIMIT_WINDOW_SECONDS + 5)
+            key = ("127.0.0.1", "phase1cust@example.com")
+            ecommerce_app._login_failed_by_key[key].clear()
+            ecommerce_app._login_failed_by_key[key].append(expired_ts)
+
+        recovered_res = self.client.post(
+            "/login",
+            data={"email": "phase1cust@example.com", "password": "custpass123"},
+            follow_redirects=False,
+        )
+        self.assertEqual(recovered_res.status_code, 302)
 
 
 if __name__ == "__main__":

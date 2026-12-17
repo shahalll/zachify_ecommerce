@@ -41,7 +41,7 @@ def set_password(email: str, new_password: str, username: str = None):
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: python set_password.py <user_email> <new_password> [username]")
-        print("Example: python set_password.py mhdshahal3182005@gmail.com shahal123")
+        print("Example: python set_password.py admin@example.com <new_password>")
         sys.exit(1)
 
     target_email = sys.argv[1]

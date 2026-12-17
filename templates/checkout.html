@@ -177,11 +177,7 @@ Checkout - Zachify
                 {% set product = item['product'] %}
                 <div class="summary-item">
                     <div class="summary-item__media">
-                        {% if product.image.startswith('http://') or product.image.startswith('https://') %}
-                            <img src="{{ product.image }}" alt="{{ product.name }}">
-                        {% else %}
-                            <img src="{{ url_for('static', filename='images/' + product.image) }}" alt="{{ product.name }}">
-                        {% endif %}
+                        <img src="{{ product_image_url(product.image) }}" alt="{{ product.name }}">
                     </div>
                     <div class="summary-item__info">
                         <h3>{{ product.name }}</h3>

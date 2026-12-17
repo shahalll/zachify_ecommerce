@@ -418,6 +418,21 @@ class ReviewSystemTests(unittest.TestCase):
         ):
             self.assertIn(cls, edit_html)
 
+    def test_zero_review_product_details_renders_empty_stars_and_no_reviews_yet(self):
+        detail_html = self.client.get(f"/product/{self.product2_id}").get_data(as_text=True)
+        self.assertIn("☆☆☆☆☆", detail_html)
+        self.assertIn("No reviews yet", detail_html)
+        self.assertNotIn("★★★★★", detail_html)
+
+        self.login_as(self.customer1_id)
+        self.client.post(
+            f"/product/{self.product1_id}/review",
+            data={"rating": "4", "comment": "Very good laptop overall."},
+        )
+        reviewed_html = self.client.get(f"/product/{self.product1_id}").get_data(as_text=True)
+        self.assertIn("★★★★☆", reviewed_html)
+        self.assertIn("4.0 (1 review)", reviewed_html)
+
 
 if __name__ == "__main__":
     unittest.main()

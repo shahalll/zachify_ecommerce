@@ -169,7 +169,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                         <img
                             id="editImagePreviewImg"
                             class="preview-thumb"
-                            src="{% if product.image.startswith('http://') or product.image.startswith('https://') %}{{ product.image }}{% else %}{{ url_for('static', filename='images/' + product.image) }}{% endif %}"
+                            src="{{ product_image_url(product.image) }}"
                             alt="Preview"
                             onerror="this.src='/static/images/laptop.jpg'"
                         >
