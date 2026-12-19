@@ -6,6 +6,8 @@ Order #{{ order.order_number }} - Zachify
 
 {% block content %}
 <div class="order-details-page">
+    {% set whatsapp_order_msg = "Hi Zachify, I need assistance with my order #" ~ order.order_number ~ "." %}
+    {% set whatsapp_order_url = build_whatsapp_url(whatsapp_order_msg) %}
 
     <div class="order-header">
         <div>
@@ -18,9 +20,16 @@ Order #{{ order.order_number }} - Zachify
                 </span>
             </p>
         </div>
-        <a href="{{ url_for('orders') }}" class="back-btn">
-            ← Back to My Orders
-        </a>
+        <div class="order-header-actions" style="display: flex; align-items: center; flex-wrap: wrap; gap: 12px;">
+            {% if whatsapp_order_url %}
+            <a href="{{ whatsapp_order_url }}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn" id="orderDetailsWhatsAppBtn" title="Contact Zachify Support on WhatsApp" style="width: auto; flex: 1 1 auto; padding: 14px 22px; font-size: 15px; border-radius: 10px;">
+                💬 WhatsApp Support
+            </a>
+            {% endif %}
+            <a href="{{ url_for('orders') }}" class="back-btn">
+                ← Back to My Orders
+            </a>
+        </div>
     </div>
 
     <!-- Order Overview Cards -->
@@ -76,7 +85,7 @@ Order #{{ order.order_number }} - Zachify
             </div>
             {% if order.payment_status == 'Failed' %}
             <div style="margin-top: 14px; padding: 10px 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; font-size: 13px; color: #fca5a5;">
-                ⚠️ Payment could not be verified. Please contact Zachify support on WhatsApp for assistance.
+                ⚠️ Payment could not be verified.{% if whatsapp_order_url %} Please <a href="{{ whatsapp_order_url }}" target="_blank" rel="noopener noreferrer" id="orderDetailsFailedWhatsAppLink" style="color: #34d399; font-weight: 700; text-decoration: underline;">contact Zachify support on WhatsApp</a> for assistance.{% else %} Please contact Zachify support for assistance.{% endif %}
             </div>
             {% elif order.payment_status == 'Verification Required' %}
             <div style="margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 6px; font-size: 13px; color: #fde68a;">

@@ -6,6 +6,8 @@ Order Confirmation - Zachify
 
 {% block content %}
 <section class="order-success-page">
+    {% set whatsapp_order_msg = "Hi Zachify, I need assistance with my order #" ~ order.order_number ~ " (order/payment verification)." %}
+    {% set whatsapp_order_url = build_whatsapp_url(whatsapp_order_msg) %}
     <div class="order-success-hero">
         <div class="success-icon-badge">🎉</div>
         <p class="section-eyebrow">ORDER CONFIRMED</p>
@@ -62,7 +64,7 @@ Order Confirmation - Zachify
                 {% if order.payment_method == 'UPI' and order.payment_status == 'Verification Required' %}
                 <div style="margin-top: 16px; padding: 14px 18px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px;">
                     <p style="font-size: 13px; color: #fbbf24; margin: 0; line-height: 1.5;">
-                        ℹ️ <strong>Payment Verification:</strong> Your payment will be verified by our team against the bank transaction. You can contact us on WhatsApp if you need assistance.
+                        ℹ️ <strong>Payment Verification:</strong> Your payment will be verified by our team against the bank transaction.{% if whatsapp_order_url %} You can <a href="{{ whatsapp_order_url }}" target="_blank" rel="noopener noreferrer" id="orderSuccessNoticeWhatsAppLink" style="color: #34d399; font-weight: 700; text-decoration: underline;">contact us on WhatsApp</a> if you need assistance.{% endif %}
                     </p>
                 </div>
                 {% endif %}
@@ -138,6 +140,11 @@ Order Confirmation - Zachify
                     <a href="{{ url_for('orders') }}" class="ghost-btn" style="text-align: center; text-decoration: none; margin-bottom: 12px; display: block;">
                         📦 My Orders
                     </a>
+                    {% if whatsapp_order_url %}
+                    <a href="{{ whatsapp_order_url }}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn" id="orderSuccessWhatsAppBtn" title="Contact Zachify Support on WhatsApp" style="padding: 14px 18px; font-size: 1rem; border-radius: 16px; margin-bottom: 12px;">
+                        💬 WhatsApp Support
+                    </a>
+                    {% endif %}
                     <a href="{{ url_for('products') }}" class="secondary-link" style="display: block; text-align: center;">
                         Continue Shopping
                     </a>

@@ -204,6 +204,175 @@ class WhatsAppHelperTests(unittest.TestCase):
         self.assertNotIn("Order on WhatsApp", html)
         self.assertNotIn("https://wa.me/", html)
 
+    def _create_customer_order_fixture(self, order_number="ZACH-ORD-991", payment_method="UPI", payment_status="Verification Required", whatsapp_number="+91 9876543210"):
+        from werkzeug.security import generate_password_hash
+
+        with ecommerce_app.app.app_context():
+            settings = ecommerce_app.PaymentSetting.get_settings()
+            settings.whatsapp_number = whatsapp_number
+
+            user = ecommerce_app.User(
+                username="wa_customer",
+                email="wa_customer@example.com",
+                password=generate_password_hash("StrongPass123!"),
+                is_admin=False,
+            )
+            ecommerce_app.db.session.add(user)
+
+            product = ecommerce_app.Product(
+                name="Zachify Wireless Buds",
+                price=1999.0,
+                image="buds.jpg",
+                category="electronics",
+                description="ANC earbuds",
+                stock=10,
+                source_platform="Meesho",
+                source_product_url="https://www.meesho.com/s/p/secret-supplier-item",
+                source_price=950.0,
+                is_active=True,
+            )
+            ecommerce_app.db.session.add(product)
+            ecommerce_app.db.session.flush()
+
+            order = ecommerce_app.Order(
+                user_id=user.id,
+                order_number=order_number,
+                total_amount=1999.0,
+                status="Pending" if payment_status != "Failed" else "Cancelled",
+                shipping_full_name="Aarav Mehta",
+                shipping_phone="9988776655",
+                shipping_address="12 MG Road",
+                shipping_city="Bengaluru",
+                shipping_state="Karnataka",
+                shipping_pin="560001",
+                payment_method=payment_method,
+                payment_status=payment_status,
+                payment_reference="UTR123456789" if payment_method == "UPI" else None,
+                payment_screenshot="private/screenshots/secret_proof.png" if payment_method == "UPI" else None,
+            )
+            ecommerce_app.db.session.add(order)
+            ecommerce_app.db.session.flush()
+
+            order_item = ecommerce_app.OrderItem(
+                order_id=order.id,
+                product_id=product.id,
+                product_name=product.name,
+                product_image=product.image,
+                quantity=1,
+                unit_price=1999.0,
+                total_price=1999.0,
+            )
+            ecommerce_app.db.session.add(order_item)
+            ecommerce_app.db.session.flush()
+
+            fulfillment = ecommerce_app.OrderFulfillment(
+                order_id=order.id,
+                order_item_id=order_item.id,
+                product_name=product.name,
+                supplier="Meesho",
+                supplier_product_url=product.source_product_url,
+                supplier_order_id="MEESHO-SECRET-7788",
+                supplier_unit_cost=950.0,
+                fulfillment_notes="Internal admin margin note DO-NOT-EXPOSE",
+                fulfillment_status="Not Ordered",
+            )
+            ecommerce_app.db.session.add(fulfillment)
+            ecommerce_app.db.session.commit()
+            return user.id, order.id
+
+    def test_11_order_success_whatsapp_support_links_when_configured(self):
+        """Order success renders clickable WhatsApp support link with order number, URL encoding, and new-tab attrs."""
+        user_id, order_id = self._create_customer_order_fixture(
+            order_number="ZACH-100 & A?",
+            payment_method="UPI",
+            payment_status="Verification Required",
+            whatsapp_number="+91 9876543210",
+        )
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = user_id
+            sess["username"] = "wa_customer"
+
+        res = self.client.get(f"/order-success/{order_id}")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+
+        expected_msg = "Hi Zachify, I need assistance with my order #ZACH-100 & A? (order/payment verification)."
+        expected_url = f"https://wa.me/919876543210?text={quote(expected_msg)}"
+
+        self.assertIn('id="orderSuccessWhatsAppBtn"', html)
+        self.assertIn('id="orderSuccessNoticeWhatsAppLink"', html)
+        self.assertIn(expected_url, html)
+        self.assertIn('target="_blank"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
+        self.assertIn("ZACH-100%20%26%20A%3F", html)
+        # Ensure no private supplier/admin/screenshot fields leak
+        self.assertNotIn("MEESHO-SECRET-7788", html)
+        self.assertNotIn("DO-NOT-EXPOSE", html)
+        self.assertNotIn("secret_proof.png", html)
+        self.assertNotIn("meesho.com/s/p/secret-supplier-item", html)
+
+    def test_12_order_details_whatsapp_support_links_and_privacy_when_configured(self):
+        """Customer order details renders clickable WhatsApp support links with order number, encoding, and zero private leaks."""
+        user_id, order_id = self._create_customer_order_fixture(
+            order_number="ZACH-FAIL & 42?",
+            payment_method="UPI",
+            payment_status="Failed",
+            whatsapp_number="+91 9876543210",
+        )
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = user_id
+            sess["username"] = "wa_customer"
+
+        res = self.client.get(f"/order/{order_id}")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+
+        expected_msg = "Hi Zachify, I need assistance with my order #ZACH-FAIL & 42?."
+        expected_url = f"https://wa.me/919876543210?text={quote(expected_msg)}"
+
+        self.assertIn('id="orderDetailsWhatsAppBtn"', html)
+        self.assertIn('id="orderDetailsFailedWhatsAppLink"', html)
+        self.assertIn(expected_url, html)
+        self.assertIn('target="_blank"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
+        self.assertIn("%23ZACH-FAIL%20%26%2042%3F", html)
+        # Strict privacy: no supplier info, internal notes, screenshots, or admin info exposed
+        self.assertNotIn("MEESHO-SECRET-7788", html)
+        self.assertNotIn("DO-NOT-EXPOSE", html)
+        self.assertNotIn("secret_proof.png", html)
+        self.assertNotIn("meesho.com/s/p/secret-supplier-item", html)
+        self.assertNotIn("950.0", html)
+
+    def test_13_order_pages_hide_whatsapp_links_when_unconfigured_or_invalid(self):
+        """Order success and order details safely hide WhatsApp links when store number is missing or invalid."""
+        for bad_number in ("", "12345"):
+            with ecommerce_app.app.app_context():
+                ecommerce_app.db.drop_all()
+                ecommerce_app.db.create_all()
+            user_id, order_id = self._create_customer_order_fixture(
+                order_number="ZACH-NONE-101",
+                payment_method="UPI",
+                payment_status="Failed",
+                whatsapp_number=bad_number,
+            )
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = user_id
+                sess["username"] = "wa_customer"
+
+            res_success = self.client.get(f"/order-success/{order_id}")
+            self.assertEqual(res_success.status_code, 200)
+            html_success = res_success.get_data(as_text=True)
+            self.assertNotIn("orderSuccessWhatsAppBtn", html_success)
+            self.assertNotIn("orderSuccessNoticeWhatsAppLink", html_success)
+            self.assertNotIn("https://wa.me/", html_success)
+
+            res_details = self.client.get(f"/order/{order_id}")
+            self.assertEqual(res_details.status_code, 200)
+            html_details = res_details.get_data(as_text=True)
+            self.assertNotIn("orderDetailsWhatsAppBtn", html_details)
+            self.assertNotIn("orderDetailsFailedWhatsAppLink", html_details)
+            self.assertNotIn("https://wa.me/", html_details)
+
 
 if __name__ == "__main__":
     unittest.main()
