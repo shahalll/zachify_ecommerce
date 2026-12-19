@@ -688,11 +688,13 @@ def get_user_wishlist_ids(user):
 
 @app.context_processor
 def cart_count():
-
-    cart = session.get("cart", {})
+    current_user = get_current_user()
+    try:
+        cart = get_effective_cart(current_user)
+    except Exception:
+        cart = _normalize_cart_dict(session.get("cart", {}))
 
     total_quantity = sum(cart.values())
-    current_user = get_current_user()
     wishlist_count = 0
     if current_user:
         wishlist_count = (
@@ -808,6 +810,28 @@ class Wishlist(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint("user_id", "product_id", name="uq_wishlist_user_product"),
+    )
+
+
+class CartItem(db.Model):
+    __tablename__ = "cart_item"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id"), nullable=False, index=True)
+    quantity = db.Column(db.Integer, nullable=False, default=1)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship(
+        "User",
+        backref=db.backref("cart_items", lazy=True, cascade="all, delete-orphan"),
+        lazy=True,
+    )
+    product = db.relationship("Product", lazy=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "product_id", name="uq_cart_user_product"),
     )
 
 
@@ -1303,8 +1327,8 @@ def dashboard():
         .filter(Wishlist.user_id == current_user.id, Product.is_active == True)
         .count()
     )
-    cart_data = session.get("cart", {})
-    cart_count = sum(int(quantity) for quantity in cart_data.values() if str(quantity).isdigit())
+    cart_data = get_effective_cart(current_user)
+    cart_count = sum(cart_data.values())
     total_spent = calculate_orders_total_spent(orders)
 
     return render_template(
@@ -1763,14 +1787,14 @@ def login():
 
         if user and is_valid_password:
             reset_login_attempts(identifier)
-            preserved_cart = dict(session.get("cart", {})) if isinstance(session.get("cart"), dict) else {}
+            guest_cart = dict(session.get("cart", {})) if isinstance(session.get("cart"), dict) else {}
+            prev_cart_user_id = session.get("cart_user_id")
             session.clear()
-            if preserved_cart:
-                session["cart"] = preserved_cart
             session["username"] = user.username
             session["user_id"] = user.id
             session["_session_nonce"] = secrets.token_hex(16)
-            session.modified = True
+            _merge_guest_cart_into_user_cart(user.id, guest_cart, prev_cart_user_id=prev_cart_user_id)
+            _sync_session_cart(_get_db_cart_dict(user.id), user_id=user.id)
             flash(f"Welcome back, {user.username}!", "success")
             return redirect(url_for("home"))
         else:
@@ -2803,16 +2827,127 @@ def reserve_product_stock(product_id, quantity):
     return (result.rowcount or 0) == 1
 
 
+def _normalize_cart_dict(raw_cart):
+    """Normalizes a session cart dict into {str(product_id): positive_int_qty}."""
+    cleaned = {}
+    if not isinstance(raw_cart, dict):
+        return cleaned
+    for pid_str, qty_val in raw_cart.items():
+        if not str(pid_str).isdigit():
+            continue
+        try:
+            qty = int(qty_val)
+        except (TypeError, ValueError):
+            continue
+        if qty > 0:
+            cleaned[str(int(pid_str))] = qty
+    return cleaned
+
+
+def _get_db_cart_dict(user_id):
+    """Loads persisted CartItem rows for user_id as {str(product_id): quantity}."""
+    rows = (
+        CartItem.query.filter_by(user_id=user_id)
+        .order_by(CartItem.id.asc())
+        .all()
+    )
+    return {str(row.product_id): int(row.quantity) for row in rows if row.quantity and row.quantity > 0}
+
+
+def _sync_session_cart(cart_dict, user_id=None):
+    """Synchronizes Flask session cart state with persisted or guest cart contents."""
+    normalized = _normalize_cart_dict(cart_dict)
+    session["cart"] = normalized
+    if user_id is not None:
+        session["cart_user_id"] = user_id
+        session["_synced_db_cart"] = dict(normalized)
+    else:
+        session.pop("cart_user_id", None)
+        session.pop("_synced_db_cart", None)
+    session.modified = True
+    return normalized
+
+
+def _upsert_cart_items(user_id, raw_cart):
+    """Safely adds active, in-stock cart items into user_id's persisted CartItem rows."""
+    normalized = _normalize_cart_dict(raw_cart)
+    if not normalized:
+        return
+
+    changed = False
+    for pid_str, qty in normalized.items():
+        pid = int(pid_str)
+        product = db.session.get(Product, pid)
+        if not product or not product.is_active or (product.stock or 0) <= 0:
+            continue
+        existing = CartItem.query.filter_by(user_id=user_id, product_id=pid).first()
+        if existing:
+            new_qty = min((existing.quantity or 0) + qty, product.stock)
+            if new_qty != existing.quantity:
+                existing.quantity = new_qty
+                changed = True
+        else:
+            db.session.add(CartItem(user_id=user_id, product_id=pid, quantity=min(qty, product.stock)))
+            changed = True
+
+    if changed:
+        db.session.commit()
+
+
+def _ensure_user_db_cart_synced(user_id):
+    """Adopts unsynced session cart items into DB for user_id when not owned by another user."""
+    session_cart = _normalize_cart_dict(session.get("cart", {}))
+    cart_user_id = session.get("cart_user_id")
+    synced_snapshot = session.get("_synced_db_cart")
+
+    if cart_user_id is None and session_cart and synced_snapshot is None:
+        _upsert_cart_items(user_id, session_cart)
+
+
+def _merge_guest_cart_into_user_cart(user_id, guest_cart, prev_cart_user_id=None):
+    """Merges an anonymous guest cart into user_id's persistent CartItem rows on login."""
+    if prev_cart_user_id is not None:
+        return
+    _upsert_cart_items(user_id, guest_cart)
+
+
+def get_effective_cart(current_user=None):
+    """
+    Returns the active cart dictionary {str(product_id): quantity}.
+    Authenticated users read persisted CartItem rows; guest users use session['cart'].
+    Direct session['cart'] overrides in isolated test setups remain supported.
+    """
+    if current_user is None:
+        current_user = get_current_user()
+
+    session_cart = _normalize_cart_dict(session.get("cart", {}))
+    if not current_user:
+        return session_cart
+
+    cart_user_id = session.get("cart_user_id")
+    synced_snapshot = session.get("_synced_db_cart")
+
+    if synced_snapshot is None and session_cart and cart_user_id is None:
+        return session_cart
+    if synced_snapshot is not None and cart_user_id == current_user.id and session_cart != _normalize_cart_dict(synced_snapshot):
+        return session_cart
+
+    db_cart = _get_db_cart_dict(current_user.id)
+    if db_cart != session_cart or cart_user_id != current_user.id:
+        _sync_session_cart(db_cart, user_id=current_user.id)
+    return db_cart
+
+
 def calculate_order_totals(subtotal):
-    """Single source of truth for shipping, discount, and grand total calculations."""
-    shipping = 0 if subtotal >= 50000 else (0 if subtotal == 0 else 299)
+    """Single source of truth for shipping (permanently 0), discount, and grand total calculations."""
+    shipping = 0
     discount = round(subtotal * 0.10, 2) if subtotal >= 30000 else 0
     grand_total = round(subtotal + shipping - discount, 2)
     return shipping, discount, grand_total
 
 
 def get_cart_summary():
-    cart = session.get("cart", {})
+    cart = get_effective_cart()
     product_ids = [int(pid) for pid in cart.keys() if str(pid).isdigit()]
 
     products = Product.query.filter(Product.id.in_(product_ids)).all() if product_ids else []
@@ -2948,7 +3083,7 @@ def checkout():
 
         # Atomic Transaction for Stock Reservation, Order Creation & Fulfillment Snapshot
         try:
-            cart_dict = session.get("cart", {})
+            cart_dict = get_effective_cart(current_user)
             if not cart_dict:
                 flash("Your cart is empty.", "warning")
                 return redirect(url_for("cart"))
@@ -3074,12 +3209,15 @@ def checkout():
                 saved_screenshot = upload_image_asset(screenshot_file, "payment")
                 order.payment_screenshot = saved_screenshot
 
+            # Clear persisted DB cart atomically inside checkout transaction
+            if current_user:
+                CartItem.query.filter_by(user_id=current_user.id).delete()
+
             # 4. Commit atomic transaction
             db.session.commit()
 
-            # 5. Clear only user's session cart on success
-            session["cart"] = {}
-            session.modified = True
+            # 5. Clear only user's session cart cache on success
+            _sync_session_cart({}, user_id=current_user.id if current_user else None)
 
             flash("🎉 Order placed successfully!", "success")
             return redirect(url_for("order_success", order_id=order.id))
@@ -3101,7 +3239,17 @@ def order_success(order_id):
         return redirect(url_for("login"))
 
     order = Order.query.filter_by(id=order_id, user_id=session["user_id"]).first_or_404()
-    return render_template("order_success.html", order=order)
+    items_subtotal = sum((item.total_price or 0.0) for item in order.items)
+    _, _, expected_zero_shipping_total = calculate_order_totals(items_subtotal)
+    is_free_shipping_order = (
+        bool(order.items)
+        and abs((order.total_amount or 0.0) - expected_zero_shipping_total) < 0.01
+    )
+    return render_template(
+        "order_success.html",
+        order=order,
+        is_free_shipping_order=is_free_shipping_order,
+    )
 
 
 @app.route("/orders")
@@ -3189,17 +3337,33 @@ def add_to_cart(product_id):
         flash("Invalid quantity specified.", "danger")
         return redirect(request.referrer or url_for("product_detail", id=product_id))
 
-    cart = session.get("cart", {})
+    current_user = get_current_user()
     pid_str = str(product_id)
-    current_qty = cart.get(pid_str, 0)
 
-    if current_qty + quantity > product.stock:
-        flash(f"Cannot add more units. Only {product.stock} available in stock for '{product.name}'.", "warning")
-        return redirect(request.referrer or url_for("product_detail", id=product_id))
+    if current_user:
+        _ensure_user_db_cart_synced(current_user.id)
+        existing = CartItem.query.filter_by(user_id=current_user.id, product_id=product_id).first()
+        current_qty = existing.quantity if existing else 0
+        if current_qty + quantity > product.stock:
+            flash(f"Cannot add more units. Only {product.stock} available in stock for '{product.name}'.", "warning")
+            return redirect(request.referrer or url_for("product_detail", id=product_id))
+        if existing:
+            existing.quantity = current_qty + quantity
+        else:
+            db.session.add(CartItem(user_id=current_user.id, product_id=product_id, quantity=quantity))
+        db.session.commit()
+        _sync_session_cart(_get_db_cart_dict(current_user.id), user_id=current_user.id)
+    else:
+        cart = _normalize_cart_dict(session.get("cart", {}))
+        current_qty = cart.get(pid_str, 0)
 
-    cart[pid_str] = current_qty + quantity
-    session["cart"] = cart
-    session.modified = True
+        if current_qty + quantity > product.stock:
+            flash(f"Cannot add more units. Only {product.stock} available in stock for '{product.name}'.", "warning")
+            return redirect(request.referrer or url_for("product_detail", id=product_id))
+
+        cart[pid_str] = current_qty + quantity
+        _sync_session_cart(cart, user_id=None)
+
     flash(f"Added {quantity} × '{product.name}' to your cart.", "success")
 
     if request.form.get("buy_now") == "1":
@@ -3210,14 +3374,22 @@ def add_to_cart(product_id):
 
 @app.route("/remove_from_cart/<int:product_id>", methods=["POST"])
 def remove_from_cart(product_id):
-    cart = session.get("cart", {})
+    current_user = get_current_user()
     pid_str = str(product_id)
 
-    if pid_str in cart:
-        del cart[pid_str]
-        session["cart"] = cart
-        session.modified = True
-        flash("Item removed from cart.", "info")
+    if current_user:
+        _ensure_user_db_cart_synced(current_user.id)
+        deleted = CartItem.query.filter_by(user_id=current_user.id, product_id=product_id).delete()
+        if deleted:
+            db.session.commit()
+            _sync_session_cart(_get_db_cart_dict(current_user.id), user_id=current_user.id)
+            flash("Item removed from cart.", "info")
+    else:
+        cart = _normalize_cart_dict(session.get("cart", {}))
+        if pid_str in cart:
+            del cart[pid_str]
+            _sync_session_cart(cart, user_id=None)
+            flash("Item removed from cart.", "info")
 
     return redirect(url_for("cart"))
 
@@ -3225,33 +3397,59 @@ def remove_from_cart(product_id):
 @app.route("/increase_quantity/<int:product_id>", methods=["POST"])
 def increase_quantity(product_id):
     product = Product.query.get_or_404(product_id)
-    cart = session.get("cart", {})
+    if not product.is_active:
+        flash(f"'{product.name}' is currently unavailable.", "danger")
+        return redirect(url_for("cart"))
+
+    current_user = get_current_user()
     pid_str = str(product_id)
 
-    if pid_str in cart:
-        current_qty = cart[pid_str]
-        if current_qty >= product.stock:
-            flash(f"Maximum available stock ({product.stock}) reached for '{product.name}'.", "warning")
-        else:
-            cart[pid_str] = current_qty + 1
-            session["cart"] = cart
-            session.modified = True
+    if current_user:
+        _ensure_user_db_cart_synced(current_user.id)
+        item = CartItem.query.filter_by(user_id=current_user.id, product_id=product_id).first()
+        if item:
+            if item.quantity >= product.stock:
+                flash(f"Maximum available stock ({product.stock}) reached for '{product.name}'.", "warning")
+            else:
+                item.quantity += 1
+                db.session.commit()
+                _sync_session_cart(_get_db_cart_dict(current_user.id), user_id=current_user.id)
+    else:
+        cart = _normalize_cart_dict(session.get("cart", {}))
+        if pid_str in cart:
+            current_qty = cart[pid_str]
+            if current_qty >= product.stock:
+                flash(f"Maximum available stock ({product.stock}) reached for '{product.name}'.", "warning")
+            else:
+                cart[pid_str] = current_qty + 1
+                _sync_session_cart(cart, user_id=None)
 
     return redirect(url_for("cart"))
 
 
 @app.route("/decrease_quantity/<int:product_id>", methods=["POST"])
 def decrease_quantity(product_id):
-    cart = session.get("cart", {})
+    current_user = get_current_user()
     pid_str = str(product_id)
 
-    if pid_str in cart:
-        if cart[pid_str] > 1:
-            cart[pid_str] -= 1
-        else:
-            del cart[pid_str]
-        session["cart"] = cart
-        session.modified = True
+    if current_user:
+        _ensure_user_db_cart_synced(current_user.id)
+        item = CartItem.query.filter_by(user_id=current_user.id, product_id=product_id).first()
+        if item:
+            if item.quantity > 1:
+                item.quantity -= 1
+            else:
+                db.session.delete(item)
+            db.session.commit()
+            _sync_session_cart(_get_db_cart_dict(current_user.id), user_id=current_user.id)
+    else:
+        cart = _normalize_cart_dict(session.get("cart", {}))
+        if pid_str in cart:
+            if cart[pid_str] > 1:
+                cart[pid_str] -= 1
+            else:
+                del cart[pid_str]
+            _sync_session_cart(cart, user_id=None)
 
     return redirect(url_for("cart"))
 @app.route("/admin/product/<int:id>/delete", methods=["POST"])
@@ -3264,8 +3462,9 @@ def delete_product(id):
     # Safely detach product from historical order items so orders & stats remain valid
     OrderItem.query.filter_by(product_id=id).update({"product_id": None})
 
-    # Remove any wishlist entries referencing this product
+    # Remove any wishlist or persistent cart entries referencing this product
     Wishlist.query.filter_by(product_id=id).delete()
+    CartItem.query.filter_by(product_id=id).delete()
 
     db.session.delete(product)
     db.session.commit()
@@ -3380,8 +3579,19 @@ def edit_product(id):
 
 @app.route("/clear_cart", methods=["POST"])
 def clear_cart():
-    session.pop("cart", None)
-    session.modified = True
+    current_user = get_current_user()
+    if current_user:
+        CartItem.query.filter_by(user_id=current_user.id).delete()
+        db.session.commit()
+        session.pop("cart", None)
+        session["cart_user_id"] = current_user.id
+        session["_synced_db_cart"] = {}
+        session.modified = True
+    else:
+        session.pop("cart", None)
+        session.pop("cart_user_id", None)
+        session.pop("_synced_db_cart", None)
+        session.modified = True
     flash("Your cart has been cleared.", "info")
     return redirect(request.referrer or url_for("cart"))
 

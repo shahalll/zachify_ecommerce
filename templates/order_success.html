@@ -127,6 +127,12 @@ Order Confirmation - Zachify
                         <span>Items Total</span>
                         <strong>{{ order.items|sum(attribute='quantity') }} units</strong>
                     </div>
+                    {% if is_free_shipping_order %}
+                    <div class="summary-row">
+                        <span>Shipping</span>
+                        <strong>Free Shipping</strong>
+                    </div>
+                    {% endif %}
                     <div class="summary-row total-row">
                         <span>Grand Total</span>
                         <strong class="grand-total-val">₹{{ "%.2f"|format(order.total_amount) }}</strong>

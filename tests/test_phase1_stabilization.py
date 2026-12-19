@@ -123,11 +123,11 @@ class Phase1StabilizationTests(unittest.TestCase):
             sess["user_id"] = self.admin_id
             sess["username"] = "phase1_admin"
 
-    # 1. Cart & Checkout Total Consistency (no hidden 18% tax)
+    # 1. Cart & Checkout Total Consistency (no hidden 18% tax, shipping always free)
     def test_cart_and_checkout_totals_match_without_hidden_tax(self):
         self.login_customer()
 
-        # Tier 1: < 30,000 -> shipping 299, discount 0 (2000 + 299 = 2299)
+        # Tier 1: < 30,000 -> shipping 0, discount 0 (2000.00)
         with self.client.session_transaction() as sess:
             sess["cart"] = {str(self.prod_mid_id): 1}
 
@@ -136,19 +136,23 @@ class Phase1StabilizationTests(unittest.TestCase):
         self.assertEqual(cart_res.status_code, 200)
         self.assertEqual(checkout_res.status_code, 200)
         self.assertNotIn(b"Tax", cart_res.data)
-        self.assertIn(b"2299.00", cart_res.data)
-        self.assertIn(b"2299.00", checkout_res.data)
+        self.assertIn(b"Free Shipping", cart_res.data)
+        self.assertIn(b"Free Shipping", checkout_res.data)
+        self.assertIn(b"2000.00", cart_res.data)
+        self.assertIn(b"2000.00", checkout_res.data)
+        self.assertNotIn(b"2299.00", cart_res.data)
 
-        # Tier 2: >= 30,000 and < 50,000 -> shipping 299, 10% discount (35000 + 299 - 3500 = 31799)
+        # Tier 2: >= 30,000 and < 50,000 -> shipping 0, 10% discount (35000 - 3500 = 31500)
         with self.client.session_transaction() as sess:
             sess["cart"] = {str(self.prod_discount_id): 1}
 
         cart_res2 = self.client.get("/cart")
         checkout_res2 = self.client.get("/checkout")
-        self.assertIn(b"31799.00", cart_res2.data)
-        self.assertIn(b"31799.00", checkout_res2.data)
+        self.assertIn(b"31500.00", cart_res2.data)
+        self.assertIn(b"31500.00", checkout_res2.data)
+        self.assertNotIn(b"31799.00", cart_res2.data)
 
-        # Tier 3: >= 50,000 -> free shipping, 10% discount (50000 - 5000 = 45000)
+        # Tier 3: >= 50,000 -> shipping 0, 10% discount (50000 - 5000 = 45000)
         with self.client.session_transaction() as sess:
             sess["cart"] = {str(self.prod_high_id): 1}
 

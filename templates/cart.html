@@ -31,6 +31,11 @@ Shopping Cart - Zachify
                     <div class="cart-item-top">
                         <div>
                             <h3><a href="{{ url_for('product_detail', id=product.id) }}">{{ product.name }}</a></h3>
+                            {% if not product.is_active %}
+                            <span style="display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35);">
+                                Currently Unavailable
+                            </span>
+                            {% endif %}
                             <p class="cart-item-description">
                                 {{ product.description[:95] ~ '...' if product.description|length > 95 else product.description }}
                             </p>
@@ -83,7 +88,7 @@ Shopping Cart - Zachify
                 </div>
                 <div class="summary-row">
                     <span>Shipping</span>
-                    <strong>{% if shipping == 0 %}Free{% else %}₹{{ "%.2f"|format(shipping) }}{% endif %}</strong>
+                    <strong>{% if shipping == 0 %}Free Shipping{% else %}₹{{ "%.2f"|format(shipping) }}{% endif %}</strong>
                 </div>
                 <div class="summary-row">
                     <span>Discount</span>

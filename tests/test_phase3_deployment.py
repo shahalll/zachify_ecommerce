@@ -170,6 +170,7 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
                 "order",
                 "order_item",
                 "order_fulfillment",
+                "cart_item",
             }
             self.assertTrue(expected_tables.issubset(tables), f"Missing tables: {expected_tables - tables}")
 
@@ -179,10 +180,12 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
             }
             self.assertIn("ix_order_fulfillment_order_id", indexes)
             self.assertIn("ix_order_fulfillment_order_item_id", indexes)
+            self.assertIn("ix_cart_item_user_id", indexes)
+            self.assertIn("ix_cart_item_product_id", indexes)
 
             alembic_ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()
             self.assertIsNotNone(alembic_ver)
-            self.assertEqual(alembic_ver[0], "f4a8c2d91e07")
+            self.assertEqual(alembic_ver[0], "9b3e7c1d4a22")
 
             product_cols = {
                 row[1].upper(): row[2].upper()
