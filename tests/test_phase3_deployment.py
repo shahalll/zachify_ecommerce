@@ -179,6 +179,30 @@ class Phase3DeploymentReadinessTests(unittest.TestCase):
             }
             self.assertIn("ix_order_fulfillment_order_id", indexes)
             self.assertIn("ix_order_fulfillment_order_item_id", indexes)
+
+            alembic_ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            self.assertIsNotNone(alembic_ver)
+            self.assertEqual(alembic_ver[0], "f4a8c2d91e07")
+
+            product_cols = {
+                row[1].upper(): row[2].upper()
+                for row in conn.execute("PRAGMA table_info('product')").fetchall()
+            }
+            self.assertEqual(product_cols["NAME"], "VARCHAR(500)")
+            self.assertEqual(product_cols["SOURCE_PRODUCT_URL"], "TEXT")
+
+            order_item_cols = {
+                row[1].upper(): row[2].upper()
+                for row in conn.execute("PRAGMA table_info('order_item')").fetchall()
+            }
+            self.assertEqual(order_item_cols["PRODUCT_NAME"], "VARCHAR(500)")
+
+            fulfillment_cols = {
+                row[1].upper(): row[2].upper()
+                for row in conn.execute("PRAGMA table_info('order_fulfillment')").fetchall()
+            }
+            self.assertEqual(fulfillment_cols["PRODUCT_NAME"], "VARCHAR(500)")
+            self.assertEqual(fulfillment_cols["SUPPLIER_PRODUCT_URL"], "TEXT")
         finally:
             conn.close()
 

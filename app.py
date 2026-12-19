@@ -17,6 +17,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import or_, desc, func, text, inspect
+from sqlalchemy.exc import SQLAlchemyError
 
 from flask import Flask, flash, render_template, request, redirect, session, url_for, jsonify, abort, send_from_directory, make_response
 
@@ -747,7 +748,7 @@ class Product(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
 
-    name = db.Column(db.String(200), nullable=False)
+    name = db.Column(db.String(500), nullable=False)
 
     price = db.Column(db.Float, nullable=False)
 
@@ -761,7 +762,7 @@ class Product(db.Model):
 
     # Meesho / Reselling Source Fields
     source_platform = db.Column(db.String(100), nullable=True, default="Meesho")
-    source_product_url = db.Column(db.String(500), nullable=True)
+    source_product_url = db.Column(db.Text, nullable=True)
     source_price = db.Column(db.Float, nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
 
@@ -1067,7 +1068,7 @@ class OrderItem(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey("order.id"), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("product.id"), nullable=True)
-    product_name = db.Column(db.String(200), nullable=False)
+    product_name = db.Column(db.String(500), nullable=False)
     product_image = db.Column(db.String(500), nullable=False)
     quantity = db.Column(db.Integer, nullable=False, default=1)
     unit_price = db.Column(db.Float, nullable=False, default=0.0)
@@ -1088,9 +1089,9 @@ class OrderFulfillment(db.Model):
     order_item_id = db.Column(db.Integer, db.ForeignKey("order_item.id"), nullable=True, index=True)
 
     # Historical snapshot of product and source info
-    product_name = db.Column(db.String(200), nullable=True)
+    product_name = db.Column(db.String(500), nullable=True)
     supplier = db.Column(db.String(100), nullable=False, default="Meesho")
-    supplier_product_url = db.Column(db.String(500), nullable=True)
+    supplier_product_url = db.Column(db.Text, nullable=True)
     supplier_unit_cost = db.Column(db.Float, nullable=True)
 
     # Fulfillment & Tracking info
@@ -1884,9 +1885,29 @@ def remove_from_wishlist(product_id):
     return redirect(request.referrer or url_for("wishlist_page"))
 
 
+MAX_PRODUCT_NAME_LENGTH = 500
+MAX_PRODUCT_CATEGORY_LENGTH = 100
+MAX_SOURCE_PLATFORM_LENGTH = 100
+MAX_PRODUCT_IMAGE_LENGTH = 500
+
+
+def validate_product_field_lengths(name, category, source_platform, image):
+    """Validates bounded product text fields against database column limits."""
+    if len(name) > MAX_PRODUCT_NAME_LENGTH:
+        return f"Product name cannot exceed {MAX_PRODUCT_NAME_LENGTH} characters."
+    if len(category) > MAX_PRODUCT_CATEGORY_LENGTH:
+        return f"Category cannot exceed {MAX_PRODUCT_CATEGORY_LENGTH} characters."
+    if len(source_platform) > MAX_SOURCE_PLATFORM_LENGTH:
+        return f"Source platform cannot exceed {MAX_SOURCE_PLATFORM_LENGTH} characters."
+    if len(image) > MAX_PRODUCT_IMAGE_LENGTH:
+        return f"Product image path/URL cannot exceed {MAX_PRODUCT_IMAGE_LENGTH} characters."
+    return None
+
+
 @app.route("/admin", methods=["GET", "POST"])
 @admin_required
 def admin():
+    form_data = None
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
@@ -1908,16 +1929,23 @@ def admin():
             else:
                 image = upload_image_asset(product_image_file, "product")
 
+        length_error = validate_product_field_lengths(name, category, source_platform, image)
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
+            form_data = request.form
+        elif length_error:
+            flash(length_error, "danger")
+            form_data = request.form
         else:
             try:
                 price = float(price_raw)
                 stock = int(stock_raw)
                 if price <= 0:
                     flash("Price must be greater than 0.", "danger")
+                    form_data = request.form
                 elif stock < 0:
                     flash("Stock quantity cannot be negative.", "danger")
+                    form_data = request.form
                 else:
                     source_price = None
                     if source_price_raw != "":
@@ -1944,11 +1972,18 @@ def admin():
                         source_price=source_price,
                         is_active=is_active,
                     )
-                    db.session.add(new_product)
-                    db.session.commit()
-                    flash(f"Product '{new_product.name}' added successfully!", "success")
+                    try:
+                        db.session.add(new_product)
+                        db.session.commit()
+                        flash(f"Product '{new_product.name}' added successfully!", "success")
+                    except SQLAlchemyError as e:
+                        db.session.rollback()
+                        print(f"Admin dashboard add product error: {e}")
+                        flash("Could not save product due to a database error. Please check your inputs and try again.", "danger")
+                        form_data = request.form
             except ValueError:
                 flash("Invalid price or stock value entered.", "danger")
+                form_data = request.form
 
     # Fetch all products
     products = Product.query.order_by(Product.id.desc()).all()
@@ -1974,6 +2009,7 @@ def admin():
         total_orders=total_orders,
         total_revenue=total_revenue,
         pending_verification_count=pending_verification_count,
+        form_data=form_data,
     )
 
 
@@ -2060,6 +2096,11 @@ def admin_add_product():
             flash("Please fill in all required product fields.", "danger")
             return render_template("admin_add_product.html", categories=categories, form_data=request.form)
 
+        length_error = validate_product_field_lengths(name, category, source_platform, image)
+        if length_error:
+            flash(length_error, "danger")
+            return render_template("admin_add_product.html", categories=categories, form_data=request.form)
+
         try:
             price = float(price_raw)
             if price <= 0:
@@ -2106,8 +2147,14 @@ def admin_add_product():
             is_active=is_active,
         )
 
-        db.session.add(new_product)
-        db.session.commit()
+        try:
+            db.session.add(new_product)
+            db.session.commit()
+        except SQLAlchemyError as e:
+            db.session.rollback()
+            print(f"Admin add product error: {e}")
+            flash("Could not save product due to a database error. Please check your inputs and try again.", "danger")
+            return render_template("admin_add_product.html", categories=categories, form_data=request.form)
 
         flash(f"Product '{new_product.name}' added successfully!", "success")
         return redirect(url_for("admin_products"))
@@ -3262,30 +3309,35 @@ def edit_product(id):
         if product_image_file and product_image_file.filename:
             if not is_valid_image_upload(product_image_file):
                 flash("Invalid product image file. Please upload a valid PNG, JPG, JPEG, or WebP image.", "danger")
-                return render_template("edit_product.html", product=product, categories=categories)
+                return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
             image = upload_image_asset(product_image_file, "product")
 
         if not name or not category or not image or not description:
             flash("Please fill in all required product fields.", "danger")
-            return render_template("edit_product.html", product=product, categories=categories)
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
+
+        length_error = validate_product_field_lengths(name, category, source_platform, image)
+        if length_error:
+            flash(length_error, "danger")
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
 
         try:
             price = float(price_raw)
             if price <= 0:
                 flash("Price must be greater than 0.", "danger")
-                return render_template("edit_product.html", product=product, categories=categories)
+                return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
         except ValueError:
             flash("Please enter a valid numeric selling price.", "danger")
-            return render_template("edit_product.html", product=product, categories=categories)
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
 
         try:
             stock = int(stock_raw)
             if stock < 0:
                 flash("Stock quantity cannot be negative.", "danger")
-                return render_template("edit_product.html", product=product, categories=categories)
+                return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
         except ValueError:
             flash("Please enter a valid numeric stock quantity.", "danger")
-            return render_template("edit_product.html", product=product, categories=categories)
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
 
         source_price = None
         if source_price_raw != "":
@@ -3293,14 +3345,14 @@ def edit_product(id):
                 source_price = float(source_price_raw)
                 if source_price < 0:
                     flash("Source price cannot be negative.", "danger")
-                    return render_template("edit_product.html", product=product, categories=categories)
+                    return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
             except ValueError:
                 flash("Please enter a valid numeric source price.", "danger")
-                return render_template("edit_product.html", product=product, categories=categories)
+                return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
 
         if source_product_url and not (source_product_url.startswith("http://") or source_product_url.startswith("https://")):
             flash("Source product URL must start with http:// or https://", "danger")
-            return render_template("edit_product.html", product=product, categories=categories)
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
 
         product.name = name
         product.price = price
@@ -3313,7 +3365,14 @@ def edit_product(id):
         product.source_price = source_price
         product.is_active = is_active
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError as e:
+            db.session.rollback()
+            print(f"Admin edit product error: {e}")
+            flash("Could not update product due to a database error. Please check your inputs and try again.", "danger")
+            return render_template("edit_product.html", product=product, categories=categories, form_data=request.form)
+
         flash(f"Product '{product.name}' updated successfully!", "success")
         return redirect(url_for("admin_products"))
 

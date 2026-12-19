@@ -49,13 +49,13 @@ Edit Product - {{ product.name }} - Zachify Admin
                 <!-- Product Name -->
                 <div>
                     <label class="form-field-label">Product Name *</label>
-                    <input type="text" name="name" value="{{ product.name }}" placeholder="Product Name" required autofocus>
+                    <input type="text" name="name" maxlength="500" value="{{ form_data.get('name', product.name) if form_data is defined and form_data else product.name }}" placeholder="Product Name" required autofocus>
                 </div>
 
                 <!-- Category -->
                 <div>
                     <label class="form-field-label">Category *</label>
-                    <input type="text" name="category" list="categoryList" value="{{ product.category }}" placeholder="Category" required>
+                    <input type="text" name="category" maxlength="100" list="categoryList" value="{{ form_data.get('category', product.category) if form_data is defined and form_data else product.category }}" placeholder="Category" required>
                     <datalist id="categoryList">
                         {% for cat in categories %}
                         <option value="{{ cat }}">{{ cat|capitalize }}</option>
@@ -66,13 +66,13 @@ Edit Product - {{ product.name }} - Zachify Admin
                 <!-- Price -->
                 <div>
                     <label class="form-field-label">Selling Price (₹) *</label>
-                    <input type="number" step="0.01" min="0.01" id="editSellingPriceInput" name="price" value="{{ product.price }}" placeholder="Selling Price" required>
+                    <input type="number" step="0.01" min="0.01" id="editSellingPriceInput" name="price" value="{{ form_data.get('price', product.price) if form_data is defined and form_data else product.price }}" placeholder="Selling Price" required>
                 </div>
 
                 <!-- Stock -->
                 <div>
                     <label class="form-field-label">Stock Quantity *</label>
-                    <input type="number" min="0" name="stock" value="{{ product.stock }}" placeholder="Stock Quantity" required>
+                    <input type="number" min="0" name="stock" value="{{ form_data.get('stock', product.stock) if form_data is defined and form_data else product.stock }}" placeholder="Stock Quantity" required>
                 </div>
 
                 <!-- Meesho Sourcing Section Header -->
@@ -93,7 +93,8 @@ Edit Product - {{ product.name }} - Zachify Admin
                     <input
                         type="text"
                         name="source_platform"
-                        value="{{ product.source_platform or 'Meesho' }}"
+                        maxlength="100"
+                        value="{{ form_data.get('source_platform', product.source_platform or 'Meesho') if form_data is defined and form_data else (product.source_platform or 'Meesho') }}"
                         placeholder="Meesho"
                     >
                 </div>
@@ -107,7 +108,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                         min="0"
                         id="editSourcePriceInput"
                         name="source_price"
-                        value="{{ product.source_price if product.source_price is not none else '' }}"
+                        value="{{ form_data.get('source_price', '') if form_data is defined and form_data else (product.source_price if product.source_price is not none else '') }}"
                         placeholder="Enter your expected purchase price"
                     >
                 </div>
@@ -118,7 +119,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                     <input
                         type="url"
                         name="source_product_url"
-                        value="{{ product.source_product_url or '' }}"
+                        value="{{ form_data.get('source_product_url', '') if form_data is defined and form_data else (product.source_product_url or '') }}"
                         placeholder="https://www.meesho.com/..."
                     >
                 </div>
@@ -151,7 +152,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                             name="is_active"
                             value="1"
                             style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;"
-                            {% if product.is_active %}checked{% endif %}
+                            {% if form_data is defined and form_data %}{% if form_data.get('is_active') %}checked{% endif %}{% elif product.is_active %}checked{% endif %}
                         >
                         <span>Active on Store</span>
                     </label>
@@ -160,7 +161,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                 <!-- Image Filename or URL -->
                 <div class="form-group-full">
                     <label class="form-field-label">Image Filename / URL *</label>
-                    <input type="text" name="image" id="editProductImageInput" value="{{ product.image }}" placeholder="Image Filename or URL" required>
+                    <input type="text" name="image" maxlength="500" id="editProductImageInput" value="{{ form_data.get('image', product.image) if form_data is defined and form_data else product.image }}" placeholder="Image Filename or URL" required>
                     <div style="margin-top: 10px;">
                         <label class="form-field-label">Or Upload New Product Image (replaces above on save)</label>
                         <input type="file" name="product_image_file" accept="image/png, image/jpeg, image/jpg, image/webp" style="padding: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #cbd5e1; width: 100%; cursor: pointer;">
@@ -183,7 +184,7 @@ Edit Product - {{ product.name }} - Zachify Admin
                 <!-- Description -->
                 <div class="form-group-full">
                     <label class="form-field-label">Product Description *</label>
-                    <textarea name="description" rows="5" placeholder="Product Description" required>{{ product.description }}</textarea>
+                    <textarea name="description" rows="5" placeholder="Product Description" required>{{ form_data.get('description', product.description) if form_data is defined and form_data else product.description }}</textarea>
                 </div>
 
             </div>

@@ -88,35 +88,35 @@ Admin Dashboard - Zachify
             <div class="product-form-grid">
                 <div>
                     <label class="form-field-label">Product Name *</label>
-                    <input type="text" name="name" placeholder="Product Name" required>
+                    <input type="text" name="name" maxlength="500" value="{{ form_data.name if form_data else '' }}" placeholder="Product Name" required>
                 </div>
                 <div>
                     <label class="form-field-label">Category *</label>
-                    <input type="text" name="category" placeholder="Category" required>
+                    <input type="text" name="category" maxlength="100" value="{{ form_data.category if form_data else '' }}" placeholder="Category" required>
                 </div>
                 <div>
                     <label class="form-field-label">Selling Price (₹) *</label>
-                    <input type="number" step="0.01" min="0.01" name="price" placeholder="Selling Price (e.g. 1999.00)" required>
+                    <input type="number" step="0.01" min="0.01" name="price" value="{{ form_data.price if form_data else '' }}" placeholder="Selling Price (e.g. 1999.00)" required>
                 </div>
                 <div>
                     <label class="form-field-label">Stock Quantity *</label>
-                    <input type="number" min="0" name="stock" placeholder="Stock (e.g. 10)" required>
+                    <input type="number" min="0" name="stock" value="{{ form_data.stock if form_data else '' }}" placeholder="Stock (e.g. 10)" required>
                 </div>
                 <div>
                     <label class="form-field-label">Source Platform</label>
-                    <input type="text" name="source_platform" value="Meesho" placeholder="Meesho">
+                    <input type="text" name="source_platform" maxlength="100" value="{{ form_data.source_platform if form_data and form_data.source_platform else 'Meesho' }}" placeholder="Meesho">
                 </div>
                 <div>
                     <label class="form-field-label">Source Price (₹)</label>
-                    <input type="number" step="0.01" min="0" name="source_price" placeholder="e.g. 1299.00">
+                    <input type="number" step="0.01" min="0" name="source_price" value="{{ form_data.source_price if form_data else '' }}" placeholder="e.g. 1299.00">
                 </div>
                 <div class="form-group-full">
                     <label class="form-field-label">Source Product URL</label>
-                    <input type="url" name="source_product_url" placeholder="https://www.meesho.com/...">
+                    <input type="url" name="source_product_url" value="{{ form_data.source_product_url if form_data else '' }}" placeholder="https://www.meesho.com/...">
                 </div>
                 <div class="form-group-full">
                     <label class="form-field-label">Image Filename / URL (or upload file below)</label>
-                    <input type="text" name="image" id="dashImageInput" placeholder="e.g. laptop.jpg or image URL">
+                    <input type="text" name="image" maxlength="500" id="dashImageInput" value="{{ form_data.image if form_data else '' }}" placeholder="e.g. laptop.jpg or image URL">
                 </div>
                 <div class="form-group-full">
                     <label class="form-field-label">Or Upload Product Image (PNG, JPG, JPEG, WebP)</label>
@@ -124,7 +124,7 @@ Admin Dashboard - Zachify
                 </div>
                 <div class="form-group-full">
                     <label class="form-field-label">Description *</label>
-                    <textarea name="description" placeholder="Product Description" rows="3" required></textarea>
+                    <textarea name="description" placeholder="Product Description" rows="3" required>{{ form_data.description if form_data else '' }}</textarea>
                 </div>
             </div>
 

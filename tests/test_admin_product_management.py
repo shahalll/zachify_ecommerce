@@ -661,6 +661,198 @@ class AdminProductManagementTests(unittest.TestCase):
         with ecommerce_app.app.app_context():
             self.assertIsNone(ecommerce_app.db.session.get(ecommerce_app.Product, special_id))
 
+    def test_long_meesho_product_name_and_url_create_edit_and_checkout_snapshot(self):
+        """Long Meesho product names (>200 chars) and source URLs (>500 chars) work in create, edit, and checkout snapshots."""
+        long_name = "Meesho Premium Embroidered Festive Anarkali Kurta Set With Dupatta " + ("A" * 240)
+        self.assertGreater(len(long_name), 200)
+        self.assertLessEqual(len(long_name), 500)
+
+        long_meesho_url = "https://www.meesho.com/s/p/festive-kurta-set?" + ("utm_source=reseller&param=" * 25) + "end=1"
+        self.assertGreater(len(long_meesho_url), 500)
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            # 1. Create via admin_add_product()
+            res_add = client.post(
+                "/admin/product/add",
+                data={
+                    "name": long_name,
+                    "category": "fashion",
+                    "price": "1499.00",
+                    "stock": "6",
+                    "source_platform": "Meesho",
+                    "source_price": "999.00",
+                    "source_product_url": long_meesho_url,
+                    "image": "https://images.meesho.com/images/products/12345/kurta.jpg",
+                    "description": "Long Meesho product description",
+                    "is_active": "1",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(res_add.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                created = ecommerce_app.Product.query.filter_by(name=long_name).first()
+                self.assertIsNotNone(created)
+                self.assertEqual(created.source_product_url, long_meesho_url)
+                created_id = created.id
+
+            # 2. Edit via edit_product() with another >200 char name and >500 char URL
+            updated_long_name = "Updated " + long_name[:280]
+            updated_long_url = long_meesho_url + "&edited=true"
+            res_edit = client.post(
+                f"/admin/product/{created_id}/edit",
+                data={
+                    "name": updated_long_name,
+                    "category": "fashion",
+                    "price": "1599.00",
+                    "stock": "5",
+                    "source_platform": "Meesho",
+                    "source_price": "1050.00",
+                    "source_product_url": updated_long_url,
+                    "image": "https://images.meesho.com/images/products/12345/kurta-v2.jpg",
+                    "description": "Updated long Meesho description",
+                    "is_active": "1",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(res_edit.status_code, 302)
+
+            with ecommerce_app.app.app_context():
+                edited = ecommerce_app.db.session.get(ecommerce_app.Product, created_id)
+                self.assertEqual(edited.name, updated_long_name)
+                self.assertEqual(edited.source_product_url, updated_long_url)
+
+        # 3. Customer checks out that product -> OrderItem and OrderFulfillment snapshot long values cleanly
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.customer_id
+                session["username"] = "customer_user"
+                session["cart"] = {str(created_id): 1}
+
+            res_checkout = client.post(
+                "/checkout",
+                data={
+                    "full_name": "Test Customer",
+                    "email": "customer@example.com",
+                    "phone": "9876543210",
+                    "address": "10 Park Street",
+                    "city": "Kolkata",
+                    "state": "West Bengal",
+                    "pin": "700016",
+                    "payment_method": "cod",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(res_checkout.status_code, 302)
+
+        with ecommerce_app.app.app_context():
+            order_item = ecommerce_app.OrderItem.query.filter_by(product_id=created_id).first()
+            self.assertIsNotNone(order_item)
+            self.assertEqual(order_item.product_name, updated_long_name)
+
+            fulfillment = ecommerce_app.OrderFulfillment.query.filter_by(order_item_id=order_item.id).first()
+            self.assertIsNotNone(fulfillment)
+            self.assertEqual(fulfillment.product_name, updated_long_name)
+            self.assertEqual(fulfillment.supplier_product_url, updated_long_url)
+
+    def test_product_field_length_validation_and_template_maxlength(self):
+        """Excessively long bounded product fields fail cleanly across add, edit, and dashboard POST routes."""
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            # Verify maxlength attributes in all 3 admin product forms
+            for url in ("/admin/product/add", f"/admin/product/{self.p1_id}/edit", "/admin"):
+                page_html = client.get(url).get_data(as_text=True)
+                self.assertIn('maxlength="500"', page_html, msg=f"Missing maxlength=500 on {url}")
+                self.assertIn('maxlength="100"', page_html, msg=f"Missing maxlength=100 on {url}")
+
+            invalid_cases = [
+                ("name", "N" * 501, b"Product name cannot exceed 500 characters."),
+                ("category", "C" * 101, b"Category cannot exceed 100 characters."),
+                ("source_platform", "P" * 101, b"Source platform cannot exceed 100 characters."),
+                ("image", "https://cdn.example.com/" + ("img" * 170) + ".jpg", b"Product image path/URL cannot exceed 500 characters."),
+            ]
+
+            for field_name, bad_val, expected_msg in invalid_cases:
+                payload = {
+                    "name": "Valid Product",
+                    "category": "electronics",
+                    "price": "999.00",
+                    "stock": "3",
+                    "source_platform": "Meesho",
+                    "image": "laptop.jpg",
+                    "description": "Valid description",
+                    "is_active": "1",
+                }
+                payload[field_name] = bad_val
+
+                res_add = client.post("/admin/product/add", data=payload)
+                self.assertEqual(res_add.status_code, 200)
+                self.assertIn(expected_msg, res_add.data)
+
+                res_edit = client.post(f"/admin/product/{self.p1_id}/edit", data=payload)
+                self.assertEqual(res_edit.status_code, 200)
+                self.assertIn(expected_msg, res_edit.data)
+
+                res_dash = client.post("/admin", data=payload)
+                self.assertEqual(res_dash.status_code, 200)
+                self.assertIn(expected_msg, res_dash.data)
+
+        with ecommerce_app.app.app_context():
+            self.assertEqual(ecommerce_app.Product.query.count(), 3)
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p1_id).name, "Dell Inspiron 15")
+
+    def test_product_commit_sqlalchemy_error_rolls_back_cleanly(self):
+        """SQLAlchemyError during product add/edit rolls back and returns a friendly flash instead of HTTP 500."""
+        from unittest.mock import patch
+        from sqlalchemy.exc import SQLAlchemyError
+
+        with self.client as client:
+            with client.session_transaction() as session:
+                session["user_id"] = self.admin_id
+                session["username"] = "admin_user"
+
+            with patch.object(ecommerce_app.db.session, "commit", side_effect=SQLAlchemyError("simulated truncation")):
+                res_add = client.post(
+                    "/admin/product/add",
+                    data={
+                        "name": "Rollback Test Product",
+                        "category": "electronics",
+                        "price": "1299.00",
+                        "stock": "4",
+                        "image": "laptop.jpg",
+                        "description": "Should rollback on commit failure",
+                    },
+                )
+                self.assertEqual(res_add.status_code, 200)
+                self.assertIn(b"Could not save product due to a database error", res_add.data)
+                self.assertIn(b"Rollback Test Product", res_add.data)
+
+                res_edit = client.post(
+                    f"/admin/product/{self.p1_id}/edit",
+                    data={
+                        "name": "Edited Rollback Name",
+                        "category": "electronics",
+                        "price": "55000.00",
+                        "stock": "10",
+                        "image": "laptop.jpg",
+                        "description": "Should rollback on edit commit failure",
+                    },
+                )
+                self.assertEqual(res_edit.status_code, 200)
+                self.assertIn(b"Could not update product due to a database error", res_edit.data)
+                self.assertIn(b"Edited Rollback Name", res_edit.data)
+
+        with ecommerce_app.app.app_context():
+            self.assertIsNone(ecommerce_app.Product.query.filter_by(name="Rollback Test Product").first())
+            self.assertEqual(ecommerce_app.db.session.get(ecommerce_app.Product, self.p1_id).name, "Dell Inspiron 15")
+
 
 if __name__ == "__main__":
     unittest.main()

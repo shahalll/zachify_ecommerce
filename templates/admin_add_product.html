@@ -51,6 +51,7 @@ Add New Product - Zachify Admin
                     <input
                         type="text"
                         name="name"
+                        maxlength="500"
                         value="{{ form_data.name if form_data else '' }}"
                         placeholder="e.g. Apple MacBook Pro M3"
                         required
@@ -64,6 +65,7 @@ Add New Product - Zachify Admin
                     <input
                         type="text"
                         name="category"
+                        maxlength="100"
                         list="categoryList"
                         value="{{ form_data.category if form_data else '' }}"
                         placeholder="e.g. electronics, fashion, audio..."
@@ -122,6 +124,7 @@ Add New Product - Zachify Admin
                     <input
                         type="text"
                         name="source_platform"
+                        maxlength="100"
                         value="{{ form_data.source_platform if form_data and form_data.source_platform else 'Meesho' }}"
                         placeholder="Meesho"
                     >
@@ -192,6 +195,7 @@ Add New Product - Zachify Admin
                     <input
                         type="text"
                         name="image"
+                        maxlength="500"
                         id="productImageInput"
                         value="{{ form_data.image if form_data else '' }}"
                         placeholder="e.g. laptop.jpg or https://example.com/item.png"
